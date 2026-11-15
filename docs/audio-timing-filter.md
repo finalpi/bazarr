@@ -32,21 +32,31 @@ the original download behavior.
   than 20 seconds (often signs or credits). Overlapping bilingual cues form a union.
 - Validate the current timeline at zero offset and rate 1. Displaced windows
   within +/-120 seconds provide background statistics only; they cannot pass validation.
-- Compare normalized correlation against the distribution of deliberately
-  displaced subtitle windows. Require a distinct peak and at least three matching
-  windows, not just a large fraction of time occupied by subtitles.
+- Compare normalized correlation against deliberately displaced subtitle windows.
+  Every informative window must match; their best offsets must agree within 1.5 seconds.
 - Accept when mean correlation >=0.18 and peak z-score >=5, or mean correlation
-  >=0.25 and peak z-score >=4; both paths require three window correlations >=0.15.
+  >=0.25 and peak z-score >=4; both paths require all informative window correlations >=0.15.
   These are heuristic thresholds, not probabilities of correctness.
 
-Already aligned candidates pass directly without synchronization. On a timing
-failure, run offline ffsubsync with WebRTC VAD against the selected audio track
-on a temporary subtitle copy (maximum 120-second offset, 300-second timeout).
-Validate its corrected timeline using the same fixed-time thresholds. Only a
-passing corrected copy replaces candidate content; failures try the next candidate.
-Temporary input/output files are removed. SRT, ASS and SSA synchronization is
-supported, preserving the input format. The later automatic synchronization step
-is skipped for validated downloads. Existing manual synchronization remains available.
+Waveform acceptance no longer bypasses available dialogue evidence. Eligible embedded
+English SRT tracks are read across the full timeline in bounded, cached 60-second
+windows. Candidates with enough original English dialogue are checked against unique
+matching phrases, with adjacent cue merges supported. Every dialogue-bearing two-minute
+region requires evidence. Wrong episodes and sparse matches remain unconfirmed.
+
+Already aligned dialogue is returned unchanged. Otherwise, the full-dialogue fitter
+holds out alternating anchors, measures a linear transform, and can split stable offset
+jumps at identifiable subtitle-free gaps. It refuses uncertain cuts, large unobserved
+regions, non-monotonic correspondence and invalid timestamps. Every segment must pass
+local holdout checks; serialized timestamps, cue ends and format are checked before save.
+Audio-only correction still uses bounded offset/rate search over cached speech samples.
+Verification failure or timeout never authorizes a write. Unconfirmed evidence is not
+a permanent provider blacklist. Existing manual synchronization remains available.
+
+Cross-language semantic matching, PGS OCR and external-reference selection are not part
+of this automatic path. No API is called. Without eligible dialogue evidence, the stricter
+waveform fallback may still leave correct subtitles unconfirmed. The filter cannot promise
+word-level lip synchronization or verify unsampled audio-only portions.
 Audio activity is cached by video path, size, modification time, audio track and
 algorithm version. The cache contains timing arrays, not audio or transcript text.
 The cache retains at most approximately 512 entries; extraction failures back off

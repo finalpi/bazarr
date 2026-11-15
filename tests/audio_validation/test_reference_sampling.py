@@ -77,6 +77,25 @@ def test_standard_hex_dump_decodes_short_odd_length_and_multiline_packets(text):
     assert sampling._decode_packet_text(hexdump(text)) == expected
 
 
+def test_full_timeline_reads_opening_middle_ending_and_reuses_cached_windows(monkeypatch, media, tmp_path):
+    starts = list(range(0, 1200, 60))
+    calls = run_fixture(monkeypatch, samples=[[packet(s + 1)] for s in starts])
+    cues, metadata = extract(media, tmp_path, full_timeline=True)
+    assert metadata['full_timeline'] and len(cues) == 20
+    assert cues[0]['start'] == 1 and cues[-1]['start'] == 1141
+    assert {cue['window'] for cue in cues} == set(range(10))
+    assert sum('-show_packets' in c for c, t in calls) == 20
+    calls.clear()
+    assert extract(media, tmp_path, full_timeline=True)[0] == cues
+    assert not any('-show_packets' in c for c, t in calls)
+
+
+def test_full_timeline_does_not_return_partial_evidence_after_read_failure(monkeypatch, media, tmp_path):
+    calls = run_fixture(monkeypatch, samples=[[packet(s + 1)] for s in range(0, 300, 60)])
+    with pytest.raises(IndexError):
+        extract(media, tmp_path, full_timeline=True)
+
+
 def test_original_full_track_wins_and_five_reads_have_absolute_ends_and_budgets(monkeypatch, media, tmp_path, caplog):
     caplog.set_level(logging.INFO)
     streams = [stream(18, title='English SDH', hearing_impaired=1),

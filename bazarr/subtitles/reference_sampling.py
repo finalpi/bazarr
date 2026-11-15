@@ -168,10 +168,32 @@ def _load_cache(path, identity, windows):
 
 
 def extract_reference_cues(video_path, cache_dir, binary, audio_reference, starts, duration,
-                           deadline=None, progress=None):
+                           deadline=None, progress=None, full_timeline=False):
     """Return original-English cues with video-relative seconds and 1-based windows."""
     started = time.monotonic()
     deadline = started + DEFAULT_BUDGET_SECONDS if deadline is None else deadline
+    if full_timeline:
+        duration = float(duration)
+        if not math.isfinite(duration) or not 0 < duration <= 14400:
+            raise ValueError('Invalid full reference duration')
+        plan = list(range(0, math.ceil(duration), WINDOW_SECONDS))
+        cues, seen, metadata = [], set(), {}
+        for offset in range(0, len(plan), MAX_WINDOWS):
+            _remaining(deadline, DEFAULT_BUDGET_SECONDS)
+            batch, metadata = extract_reference_cues(
+                video_path, cache_dir, binary, audio_reference,
+                plan[offset:offset + MAX_WINDOWS], duration, deadline=deadline, progress=progress)
+            if metadata.get('reason') == 'reference_unavailable' and metadata.get('stream_index') is None:
+                return [], metadata
+            for cue in batch:
+                key = (cue['start'], cue['end'], cue['text'])
+                if key not in seen:
+                    seen.add(key)
+                    cues.append(dict(cue, window=int(cue['start'] // 120)))
+            if len(cues) > 12000:
+                raise ValueError('Full subtitle reference exceeds cue limit')
+        return sorted(cues, key=lambda cue: cue['start']), dict(
+            metadata, full_timeline=True, cue_count=len(cues))
     if not isinstance(audio_reference, dict) or str(audio_reference.get('language') or '').casefold() != 'eng':
         return [], {'reason': 'reference_unavailable'}
     duration = float(duration)

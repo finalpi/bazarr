@@ -139,6 +139,28 @@ def test_false_vad_shift_cannot_override_dialogue_proving_original_timestamps(pi
     assert pipeline.db.rows() == []
 
 
+def test_passing_waveform_cannot_bypass_incompatible_dialogue(pipeline):
+    text, references = subtitles(kind='unrelated')
+    pipeline.sampler.return_value = (references, {'stream_index': 17, 'full_timeline': True})
+    pipeline.timing.evaluate_activity.return_value = {
+        'accepted': True, 'rate': 1.0, 'offset_seconds': 0, 'score': .8}
+    subtitle = candidate(text)
+    assert not pipeline.timing.validate_download(pipeline.video, subtitle)
+    assert subtitle.content == text.encode()
+    assert subtitle.audio_timing_failure_reason == 'timing_not_confirmed'
+    pipeline.sampler.assert_called_once()
+    assert pipeline.db.rows() == []
+
+
+def test_passing_waveform_does_not_suppress_reference_timeout(pipeline):
+    text, _ = subtitles()
+    pipeline.sampler.side_effect = TimeoutError()
+    pipeline.timing.evaluate_activity.return_value = {'accepted': True, 'rate': 1, 'offset_seconds': 0}
+    subtitle = candidate(text)
+    assert not pipeline.timing.validate_download(pipeline.video, subtitle)
+    assert subtitle.audio_timing_failure_reason == 'validation_timeout'
+
+
 @pytest.mark.parametrize('failure', ['missing_reference', 'few_anchors', 'unrelated_dialogue', 'timeout', 'bad_origin'])
 def test_insufficient_or_unusable_reference_never_becomes_a_permanent_mismatch(pipeline, failure):
     text, references = subtitles(kind='unrelated' if failure == 'unrelated_dialogue' else 'bilingual')

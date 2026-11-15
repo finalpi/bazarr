@@ -41,6 +41,7 @@ jobs:
           python -m pytest --confcutdir=tests/audio_validation
           tests/audio_validation/test_timing.py
           tests/audio_validation/test_reference_alignment.py
+          tests/audio_validation/test_segmented_alignment.py
           tests/audio_validation/test_reference_sampling.py
           tests/audio_validation/test_subtitle_rejections.py
           tests/audio_validation/test_rejection_flow.py

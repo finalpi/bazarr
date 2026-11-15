@@ -109,6 +109,16 @@ def test_one_matching_window_cannot_pass(media):
     assert not timing.evaluate_activity(duration, starts, changed, intervals)['accepted']
 
 
+def test_matching_majority_cannot_hide_wrong_middle_and_ending(media):
+    duration, starts, audio, intervals = media
+    changed = audio.copy()
+    changed[2] = np.roll(changed[2], 40)
+    changed[4] = np.roll(changed[4], 75)
+    result = timing.evaluate_activity(duration, starts, changed, intervals, search=True)
+    assert not result['accepted']
+    assert max(result['local_offsets_seconds']) - min(result['local_offsets_seconds']) > 1.5
+
+
 def test_parses_srt_and_ass_without_text_language_dependency():
     import pysubs2
     subtitles = pysubs2.SSAFile()

@@ -230,13 +230,18 @@ def evaluate_activity(duration, starts, activity, intervals, search=False):
         peak_z = float((combined[best] - background.mean()) / max(background.std(), 0.001))
         candidates.append({'score': float(combined[best]), 'offset_seconds': float(offsets[best]),
                            'rate': rate, 'peak_z': peak_z,
+                           'local_offsets_seconds': offsets[scores.argmax(axis=1)].tolist(),
                            'window_scores': scores[:, best].tolist()})
     best = max(candidates, key=lambda candidate: candidate['score'])
     window_scores = np.asarray(best['window_scores'])
     strong_peak = best['score'] >= 0.18 and best['peak_z'] >= 5
     strong_correlation = best['score'] >= 0.25 and best['peak_z'] >= 4
+    # A good majority must not hide a wrong middle or ending. All informative
+    # windows must support the same transform; sparse activity is inconclusive.
     best['accepted'] = bool((strong_peak or strong_correlation)
-                            and (window_scores >= 0.15).sum() >= 3)
+                            and (window_scores >= 0.15).all()
+                            and all(abs(offset - best['offset_seconds']) <= 1.5
+                                    for offset in best['local_offsets_seconds']))
     best['reason'] = 'timing_match' if best['accepted'] else 'timing_not_confirmed'
     best['windows'] = int(valid.sum())
     return best
@@ -306,11 +311,17 @@ def _reference_verification(video, text, audio_reference, duration, starts, bina
                       'detail': 'insufficient_original_language_dialogue'}
     references, metadata = extract_reference_cues(
         video.original_path, cache_dir, binary, audio_reference, starts, duration,
-        deadline=deadline, progress=progress)
+        deadline=deadline, progress=progress, full_timeline=True)
     if not references:
         return None, {'accepted': False, 'reason': 'reference_inconclusive',
                       'detail': metadata.get('detail') or metadata.get('reason', 'reference_unavailable')}
+    if metadata.get('full_timeline'):
+        from .segmented_alignment import align_full_dialogue
+        candidate, evidence = align_full_dialogue(text, references, duration)
+        logging.info('BAZARR Full dialogue timing verification: %s', json.dumps(evidence))
+        return candidate, evidence
     result = verify_dialogue_alignment(text, references, duration, rates=RATES, max_offset=MAX_OFFSET)
+    result['reference_present'] = True
     result['reference_stream'] = metadata.get('stream_index')
     logging.info('BAZARR Embedded dialogue timing evidence for %s: %s',
                  _safe_log_value(video.original_path), json.dumps({k: v for k, v in result.items() if k != 'anchors'}))
@@ -401,23 +412,21 @@ def validate_download(video, subtitle, progress=None):
         initial_result = evaluate_activity(duration, starts, activity, intervals)
         logging.info('BAZARR Audio timing validation before sync for %s: %s elapsed=%.3fs',
                      video.original_path, json.dumps(initial_result), time.monotonic() - started)
-        if initial_result['accepted']:
-            _timeout(deadline, VALIDATION_SECONDS)
-            subtitle.audio_timing_validated = True
-            subtitle.audio_timing_method = 'original_audio_activity'
-            _progress(progress, 'timing_accepted')
-            return True
         # Search the existing original-audio windows. No repeated full-film reads,
         # subtitle-track extraction, or long-lived ffsubsync/ffmpeg descendants.
-        stage = 'timing_search'
-        _progress(progress, stage)
+        if not initial_result['accepted']:
+            stage = 'timing_search'
+            _progress(progress, stage)
         _timeout(deadline, VALIDATION_SECONDS)
-        correction = evaluate_activity(duration, starts, activity, intervals, search=True)
+        correction = (initial_result if initial_result['accepted'] else
+                      evaluate_activity(duration, starts, activity, intervals, search=True))
         logging.info('BAZARR Sampled original-audio timing search for %s: %s elapsed=%.3fs',
                      video.original_path, json.dumps(correction), time.monotonic() - started)
-        candidate = None
+        candidate = text if initial_result['accepted'] else None
+        if candidate is not None:
+            subtitle.audio_timing_method = 'original_audio_activity'
         failure_reason = 'timing_not_confirmed'
-        if correction['accepted']:
+        if candidate is None and correction['accepted']:
             proposed = apply_timing_transform(text, correction['rate'], correction['offset_seconds'])
             stage = 'timing_verify'
             _progress(progress, stage)
@@ -431,33 +440,29 @@ def validate_download(video, subtitle, progress=None):
                 subtitle.audio_timing_method = 'original_audio_activity'
             else:
                 failure_reason = 'corrected_timing_not_confirmed'
-        if candidate is None or candidate != text:
-            stage = 'reference_check'
-            _progress(progress, stage)
-            _timeout(deadline, VALIDATION_SECONDS)
-            try:
-                referenced_candidate, evidence = _reference_verification(
-                    video, text, reference, duration, starts, get_binary,
-                    os.path.join(args.config_dir, 'cache', 'subtitle-reference'), deadline, progress)
-            except (TimeoutError, subprocess.TimeoutExpired):
-                if candidate is None:
-                    raise
-                referenced_candidate, evidence = None, {'reason': 'reference_timeout'}
-            except Exception as error:
-                logging.warning('BAZARR Embedded dialogue evidence unavailable for %s (%s)',
-                                _safe_log_value(video.original_path), type(error).__name__)
-                if candidate is None:
-                    return rejected(failure_reason, 'Available evidence could not confirm subtitle timing')
-                referenced_candidate, evidence = None, {'reason': 'reference_unavailable'}
-            if referenced_candidate is not None:
-                # Independent dialogue evidence takes precedence over a VAD
-                # peak, including when the original timestamps already match.
-                candidate = referenced_candidate
-                subtitle.audio_timing_method = 'embedded_original_dialogue'
-            elif candidate is None:
-                logging.info('BAZARR Subtitle timing remains inconclusive for %s: %s',
-                             _safe_log_value(video.original_path), json.dumps(evidence))
-                return rejected(failure_reason, 'Available evidence could not confirm subtitle timing')
+        stage = 'reference_check'
+        _progress(progress, stage)
+        _timeout(deadline, VALIDATION_SECONDS)
+        try:
+            referenced_candidate, evidence = _reference_verification(
+                video, text, reference, duration, starts, get_binary,
+                os.path.join(args.config_dir, 'cache', 'subtitle-reference'), deadline, progress)
+        except (TimeoutError, subprocess.TimeoutExpired):
+            raise
+        except Exception as error:
+            logging.warning('BAZARR Embedded dialogue evidence unavailable for %s (%s)',
+                            _safe_log_value(video.original_path), type(error).__name__)
+            return rejected('timing_not_confirmed', 'Dialogue verification could not complete')
+        if referenced_candidate is not None:
+            # Independent dialogue evidence takes precedence over a VAD
+            # peak, including when the original timestamps already match.
+            candidate = referenced_candidate
+            subtitle.audio_timing_method = 'embedded_original_dialogue'
+        elif candidate is None or evidence.get('reference_present'):
+            logging.info('BAZARR Subtitle timing remains inconclusive for %s: %s',
+                         _safe_log_value(video.original_path), json.dumps(evidence))
+            return rejected(failure_reason, 'Timing remains unconfirmed: ' +
+                            str(evidence.get('detail') or evidence.get('reason') or 'insufficient evidence'))
         _timeout(deadline, VALIDATION_SECONDS)
         if candidate != text:
             subtitle.content = candidate.encode('utf-8')
