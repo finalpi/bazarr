@@ -329,7 +329,7 @@ def test_request_normalizes_and_requires_dual_speaker_markers():
     assert service._request(target, target, '') == {0: '-你好吗 -我很好'}
 
     content['value'] = '[0] 你好吗 我很好'
-    with pytest.raises(ValueError, match='violated dual-speaker constraints'):
+    with pytest.raises(ValueError, match=r'speaker_invalid=\[0\]'):
         service._request(target, target, '')
 
 
@@ -487,6 +487,34 @@ def test_english_output_does_not_trigger_language_or_name_review():
     targets = [{'index': 20, 'content': 'Marge'}, {'index': 21, 'content': 'Blue-Haired Lawyer'}]
     assert service._translate_batch(targets, targets, '') == {20: 'Marge', 21: 'Blue-Haired Lawyer'}
     assert len(calls) == 1
+
+
+def test_right_ids_with_neighboring_meanings_retry_only_displaced_cues(monkeypatch):
+    namespace = load_translation_namespace(translator_settings())
+    service = make_service(namespace, 'source.srt', 'translated.srt')
+    monkeypatch.setattr(namespace['time'], 'sleep', lambda _: None)
+    responses = iter(['[18] 把灯关了\n[19] 好极了\n[20] 这太蠢了\n[21] 让星星出来',
+                      '[19] 这太蠢了\n[20] 好极了'])
+    calls, verification = [], []
+
+    def post(*args, **kwargs):
+        calls.append(kwargs['json']['messages'][0]['content'])
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
+            'choices': [{'message': {'content': next(responses)}}]})
+
+    def check(targets, context, translations):
+        verification.append(list(translations))
+        return {19, 20} if translations[19] == '好极了' else set()
+
+    namespace['requests'] = SimpleNamespace(post=post, RequestException=Exception)
+    service._check_cue_alignment = check
+    targets = [{'index': i, 'content': line} for i, line in enumerate(
+        ['Turn off the light.', 'This is stupid.', 'That is wonderful.', 'Let the stars come out.'], 18)]
+    assert service._translate_batch(targets, targets, '') == {
+        18: '把灯关了', 19: '这太蠢了', 20: '好极了', 21: '让星星出来'}
+    assert len(calls) == 2
+    assert 'Return ONLY these requested indices: 19, 20\n' in calls[1]
+    assert verification == [[18, 19, 20, 21], [19, 20]]
 
 
 def test_missing_index_recovery_preserves_valid_cues_and_context():

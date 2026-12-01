@@ -27,6 +27,37 @@ translated.
 The request also applies a batch-sized output-token limit so verbose local models
 cannot generate indefinitely and block all later translation batches.
 
+## Detecting shifted translations offline
+
+Some models return every cue ID but put the meaning of one cue under the next ID.
+Enable the optional local cue guard for English to Simplified or Traditional Chinese.
+It compares each translation with its own source and nearby source cues, then returns
+only IDs with strong evidence of displacement. Bazarr retries those IDs in batches of
+at most eight with at most four nearby cues on either side. Valid translations are kept.
+An ordinary successful batch still uses one translation API request. Existing subtitle
+files are unaffected until a new translation is requested.
+
+Add the guard to the same Docker Compose project as Bazarr. No host port is needed.
+
+```yaml
+services:
+  bazarr:
+    environment:
+      BAZARR_CUE_GUARD_URL: http://cue-guard:8088
+  cue-guard:
+    image: ghcr.io/finalpi/bazarr-cue-guard:latest
+    restart: unless-stopped
+```
+
+For a local build, use `docker build -t ghcr.io/finalpi/bazarr-cue-guard:latest docker/cue-guard`.
+The multilingual encoder is built into the image from pinned, checksum-verified assets.
+Inference runs on the local CPU and does not use a chat API. Scores are only used to
+detect likely neighboring cue shifts. They cannot verify every idiom or translation
+choice. When the guard is unavailable, Bazarr logs this and uses its usual structural
+checks. Other language pairs and subtitle translators are unaffected.
+
+## Output
+
 The translator preserves cue timestamps and uses the same display-width line
 wrapping for every target language. Simplified and Traditional Chinese replace
 commas and periods with spaces and omit utterance-ending question marks and

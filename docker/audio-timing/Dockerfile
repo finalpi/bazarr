@@ -19,7 +19,7 @@ COPY bazarr/api/jellyfin/ /app/bazarr/bin/bazarr/api/jellyfin/
 COPY bazarr/jellyfin/ /app/bazarr/bin/bazarr/jellyfin/
 COPY bazarr/subtitles/audio_validation.py bazarr/subtitles/download.py bazarr/subtitles/manual.py bazarr/subtitles/pool.py bazarr/subtitles/processing.py bazarr/subtitles/embedded_translation.py bazarr/subtitles/translation_priority.py bazarr/subtitles/upload.py /app/bazarr/bin/bazarr/subtitles/
 COPY bazarr/subtitles/audio_reference.py /app/bazarr/bin/bazarr/subtitles/audio_reference.py
-COPY bazarr/subtitles/reference_alignment.py bazarr/subtitles/reference_sampling.py /app/bazarr/bin/bazarr/subtitles/
+COPY bazarr/subtitles/reference_alignment.py bazarr/subtitles/reference_sampling.py bazarr/subtitles/segmented_alignment.py /app/bazarr/bin/bazarr/subtitles/
 COPY bazarr/subtitles/provenance.py /app/bazarr/bin/bazarr/subtitles/provenance.py
 COPY bazarr/subtitles/rejections.py /app/bazarr/bin/bazarr/subtitles/rejections.py
 COPY bazarr/subtitles/season.py /app/bazarr/bin/bazarr/subtitles/season.py
@@ -27,7 +27,7 @@ COPY bazarr/subtitles/refiners/database.py /app/bazarr/bin/bazarr/subtitles/refi
 COPY bazarr/subtitles/refiners/ffprobe.py /app/bazarr/bin/bazarr/subtitles/refiners/ffprobe.py
 COPY bazarr/subtitles/indexer/series.py bazarr/subtitles/indexer/movies.py bazarr/subtitles/indexer/utils.py /app/bazarr/bin/bazarr/subtitles/indexer/
 COPY bazarr/subtitles/tools/delete.py /app/bazarr/bin/bazarr/subtitles/tools/delete.py
-COPY bazarr/subtitles/tools/translate/main.py bazarr/subtitles/tools/translate/traditional.py bazarr/subtitles/tools/translate/openai_profiles.py bazarr/subtitles/tools/translate/hi_filter.py /app/bazarr/bin/bazarr/subtitles/tools/translate/
+COPY bazarr/subtitles/tools/translate/main.py bazarr/subtitles/tools/translate/traditional.py bazarr/subtitles/tools/translate/openai_profiles.py bazarr/subtitles/tools/translate/hi_filter.py bazarr/subtitles/tools/translate/cue_guard.py /app/bazarr/bin/bazarr/subtitles/tools/translate/
 COPY bazarr/subtitles/tools/translate/services/translator_factory.py bazarr/subtitles/tools/translate/services/openai_translator.py /app/bazarr/bin/bazarr/subtitles/tools/translate/services/
 COPY custom_libs/subliminal_patch/core.py custom_libs/subliminal_patch/core_persistent.py /app/bazarr/bin/custom_libs/subliminal_patch/
 COPY custom_libs/subliminal_patch/chinese.py /app/bazarr/bin/custom_libs/subliminal_patch/chinese.py

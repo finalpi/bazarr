@@ -54,6 +54,7 @@ jobs:
           tests/audio_validation/test_season_download.py
           tests/audio_validation/test_season_save_boundaries.py
           tests/audio_validation/test_openai_translation.py
+          tests/audio_validation/test_cue_guard.py
           -q
 
   publish:
@@ -119,5 +120,17 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          provenance: mode=max
+          sbom: true
+
+      - name: Build and push offline cue guard
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/cue-guard
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE_NAME }}-cue-guard:latest,${{ env.IMAGE_NAME }}-cue-guard:sha-${{ github.sha }}
+          cache-from: type=gha,scope=cue-guard
+          cache-to: type=gha,scope=cue-guard,mode=max
           provenance: mode=max
           sbom: true

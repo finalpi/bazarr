@@ -26,10 +26,11 @@ logger = logging.getLogger(__name__)
 OMIT_HI_CUE = '__OMIT_HI_CUE__'
 
 class TranslationConstraintError(ValueError):
-    def __init__(self, message, partial_result, invalid_ids):
+    def __init__(self, message, partial_result, invalid_ids, displaced_ids=()):
         super().__init__(message)
         self.partial_result = partial_result
         self.invalid_ids = set(invalid_ids)
+        self.displaced_ids = set(displaced_ids)
 
 
 def _plain(text):
@@ -263,6 +264,13 @@ class OpenAICompatibleTranslatorService:
         base_url = base_url.rstrip('/')
         return base_url if base_url.endswith('/chat/completions') else base_url + '/chat/completions'
 
+    def _check_cue_alignment(self, targets, context, translations):
+        url = os.environ.get('BAZARR_CUE_GUARD_URL', '').strip()
+        if not url or str(self.from_lang).lower() not in {'en', 'eng'} or self.to_lang not in {'zho', 'zht'}:
+            return set()
+        from ..cue_guard import find_displaced_cues
+        return find_displaced_cues(url, targets, context, translations)
+
     def _request(self, targets, context, description):
         profile = get_active_openai_profile()
         source_language = language_from_alpha2(self.from_lang) or self.from_lang
@@ -308,7 +316,7 @@ class OpenAICompatibleTranslatorService:
         surrounding = [item for item in context if item['index'] not in target_set]
         prompt = (
                 'Translate the following audiovisual subtitles from %s into natural %s.\n\n'
-                'Read all cues as one continuous scene. Use adjacent cues only to understand '
+                'Translate each numbered cue independently. Use adjacent cues only to understand '
                 'pronouns, fragments, tone, jokes and terminology.\n\n'
                 'Requirements:\n'
                 '1. Write concise, idiomatic dialogue suitable for streaming subtitles.\n'
@@ -316,7 +324,8 @@ class OpenAICompatibleTranslatorService:
                 '%s\n'
                 '4. Correct malformed wording only when adjacent dialogue strongly supports it; otherwise preserve ambiguity.\n'
                 '5. Never add unstated specifications, directions, relationships, actions or plot facts.\n'
-                '6. Never move information between cues or complete a sentence early.\n'
+                '6. Keep each phrase under its own number, even if it is only half a sentence. '
+                'Never split one cue across numbers or move its meaning to a neighboring cue.\n'
                 '7. Preserve interruptions, hesitation and unfinished sentences.\n'
                 '8. Keep both speakers when two share a cue; prefix each utterance with an ASCII hyphen.\n'
                 '9. Preserve wordplay, catchphrases and cultural references in the target language.\n'
@@ -365,14 +374,18 @@ class OpenAICompatibleTranslatorService:
                     (_speaker_marker_count(result[index]) < 2 or
                      '<br' in result[index].lower())):
                 invalid_ids.add(index)
+        speaker_ids = invalid_ids - missing_ids
+        displaced_ids = self._check_cue_alignment(
+            targets, context, {index: text for index, text in result.items() if index not in invalid_ids})
+        invalid_ids.update(displaced_ids)
         if invalid_ids:
             partial_result = {index: text for index, text in result.items() if index not in invalid_ids}
             raise TranslationConstraintError(
-                'Model output missing indices or violated dual-speaker constraints: missing=%s, speaker_invalid=%s, '
+                'Model cue verification failed: missing=%s, speaker_invalid=%s, displaced=%s, '
                 'finish_reason=%s, returned=%d/%d' % (
-                    sorted(missing_ids), sorted(invalid_ids - missing_ids),
+                    sorted(missing_ids), sorted(speaker_ids), sorted(displaced_ids),
                     choice.get('finish_reason', 'unknown'), len(result), len(target_ids)),
-                partial_result, invalid_ids)
+                partial_result, invalid_ids, displaced_ids)
         return result
 
     def _translate_batch(self, targets, context, description):
@@ -380,17 +393,25 @@ class OpenAICompatibleTranslatorService:
         translated = {}
         pending = list(targets)
         working_context = [dict(item) for item in context]
+        suspect_alignment = False
         for attempt in range(3):
             # Each recovery round uses smaller requests, but retains the scene
             # context and all previously accepted translations.
             chunk_size = max(1, len(targets) // (2 ** attempt))
+            if suspect_alignment:
+                chunk_size = min(chunk_size, 8)
             for start in range(0, len(pending), chunk_size):
                 chunk = pending[start:start + chunk_size]
+                request_context = working_context
+                if suspect_alignment:
+                    nearby = {item['index'] + distance for item in chunk for distance in range(-4, 5)}
+                    request_context = [item for item in working_context if item['index'] in nearby]
                 try:
-                    translated.update(self._request(chunk, working_context, description))
+                    translated.update(self._request(chunk, request_context, description))
                 except TranslationConstraintError as exc:
                     error = exc
                     translated.update(exc.partial_result)
+                    suspect_alignment |= bool(exc.displaced_ids)
                     logger.warning('Translation recovery round %d/3: %s', attempt + 1, exc)
                 except (requests.RequestException, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
                     error = exc
