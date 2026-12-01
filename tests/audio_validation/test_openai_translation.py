@@ -517,6 +517,26 @@ def test_right_ids_with_neighboring_meanings_retry_only_displaced_cues(monkeypat
     assert verification == [[18, 19, 20, 21], [19, 20]]
 
 
+def test_first_displacement_retry_keeps_a_small_group_in_one_request(monkeypatch):
+    ns = load_translation_namespace(translator_settings())
+    service = make_service(ns, 'source.srt', 'translated.srt')
+    monkeypatch.setattr(ns['time'], 'sleep', lambda _: None)
+    targets = [{'index': index, 'content': str(index)} for index in range(8)]
+    calls = []
+
+    def request(batch, context, description):
+        ids = [cue['index'] for cue in batch]
+        calls.append(ids)
+        if len(calls) == 1:
+            raise ns['TranslationConstraintError']('displaced', {0: 'first', 7: 'last'}, range(1, 7), range(1, 7))
+        return dict.fromkeys(ids, 'corrected')
+
+    service._request = request
+    result = service._translate_batch(targets, targets, '')
+    assert calls == [list(range(8)), list(range(1, 7))]
+    assert result[0] == 'first' and result[7] == 'last'
+
+
 def test_missing_index_recovery_preserves_valid_cues_and_context():
     ns = load_translation_namespace(translator_settings())
     service = make_service(ns, 'source.srt', 'translated.srt')

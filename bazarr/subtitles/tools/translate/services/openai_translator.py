@@ -399,7 +399,7 @@ class OpenAICompatibleTranslatorService:
             # context and all previously accepted translations.
             chunk_size = max(1, len(targets) // (2 ** attempt))
             if suspect_alignment:
-                chunk_size = min(chunk_size, 8)
+                chunk_size = 8 if attempt == 1 else 4
             for start in range(0, len(pending), chunk_size):
                 chunk = pending[start:start + chunk_size]
                 request_context = working_context
