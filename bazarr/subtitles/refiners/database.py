@@ -2,6 +2,7 @@
 # fmt: off
 
 import ast
+import os
 import re
 
 from subliminal import Episode, Movie
@@ -13,6 +14,36 @@ from .utils import convert_to_guessit
 
 
 _TITLE_RE = re.compile(r'\s(\(\d{4}\))')
+_FOLDER_YEAR_RE = re.compile(r'[\s._-]*[\(\[]?(?:19|20)\d{2}[\)\]]?.*$')
+_GENERIC_FOLDERS = frozenset({
+    'movies', 'movie', 'films', 'film', 'video', 'videos', 'media',
+    'downloads', 'download', 'tv', 'shows', 'series', 'bangumi', 'anime',
+})
+
+
+def _extract_folder_title(path):
+    if not path:
+        return None
+    parent = os.path.basename(os.path.dirname(str(path))).strip()
+    if not parent or parent.casefold() in _GENERIC_FOLDERS:
+        return None
+    cleaned = _FOLDER_YEAR_RE.sub('', parent).replace('.', ' ').replace('_', ' ').strip(' -')
+    if not cleaned or cleaned.casefold() in _GENERIC_FOLDERS:
+        return None
+    return cleaned
+
+
+def _merge_alternative_titles(primary, existing_alternatives, extra_candidates):
+    merged = list(existing_alternatives or [])
+    seen = {str(primary or '').strip().casefold()}
+    seen.update(str(item).strip().casefold() for item in merged if item)
+    for candidate in extra_candidates:
+        text = str(candidate or '').strip()
+        key = text.casefold()
+        if text and key not in seen:
+            merged.append(text)
+            seen.add(key)
+    return merged
 
 
 def refine_from_db(path, video):
@@ -41,6 +72,7 @@ def refine_from_db(path, video):
             .first()
 
         if data:
+            prior_series = getattr(video, 'series', None)
             video.series = _TITLE_RE.sub('', data.seriesTitle)
             video.season = int(data.season)
             video.episode = int(data.episode)
@@ -54,7 +86,8 @@ def refine_from_db(path, video):
                     video.year = int(data.year)
 
             video.series_tvdb_id = int(data.tvdbId)
-            video.alternative_series = ast.literal_eval(data.alternativeTitles)
+            video.alternative_series = _merge_alternative_titles(
+                video.series, ast.literal_eval(data.alternativeTitles), [prior_series])
             if data.imdbId and not video.series_imdb_id:
                 video.series_imdb_id = data.imdbId
             if not video.source:
@@ -87,6 +120,8 @@ def refine_from_db(path, video):
             .first()
 
         if data:
+            prior_title = getattr(video, 'title', None)
+            folder_title = _extract_folder_title(path)
             video.title = _TITLE_RE.sub('', data.title)
             video.original_language = data.originalLanguage
 
@@ -100,7 +135,8 @@ def refine_from_db(path, video):
             if data.tmdbId and not video.tmdb_id:
                 video.tmdb_id = data.tmdbId
  
-            video.alternative_titles = ast.literal_eval(data.alternativeTitles)
+            video.alternative_titles = _merge_alternative_titles(
+                video.title, ast.literal_eval(data.alternativeTitles), [prior_title, folder_title])
             if not video.source:
                 if data.format:
                     video.source = convert_to_guessit('source', data.format)

@@ -17,7 +17,8 @@ import pysubs2
 import webrtcvad
 
 
-VERSION = 3
+VERSION = 4
+BITMAP_REF_VERSION = 1
 HZ = 10
 WINDOW_SECONDS = 180
 MAX_OFFSET = 120
@@ -26,7 +27,66 @@ RATES = (1.0, 1000 / 1001, 1001 / 1000, 24 / 25, 25 / 24, 24000 / 25025, 25025 /
 LOCKS = [threading.Lock() for _ in range(16)]
 FAILURES = {}
 TEXT_SUBTITLE_CODECS = {'ass', 'mov_text', 'ssa', 'srt', 'subrip', 'text', 'webvtt'}
+BITMAP_SUBTITLE_CODECS = {'hdmv_pgs_subtitle', 'dvd_subtitle'}
 VALIDATION_SECONDS = 180
+_CENTER_AUDIO_FILTER = 'pan=mono|c0=FC,highpass=f=200,lowpass=f=3400'
+_BITMAP_EXCLUDED_TITLE = re.compile(
+    r'comment(?:ary|aire)?|director|\bforced\b|\bsigns\s*(?:&|and|\+|/)\s*songs\b|'
+    r'\b(?:signs|songs|lyrics)[\s_-]*only\b|\bonly[\s_-]*(?:signs|songs|lyrics)\b|\bkaraoke\b|'
+    r'解说|評論|评论|强制|強制', re.I)
+_BITMAP_SDH_TITLE = re.compile(r'\b(?:sdh|hi|cc)\b|hearing[ _-]?impaired|closed[ _-]?caption', re.I)
+
+
+def _parse_duration_seconds(value):
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) and value > 0 else None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        numeric = float(text)
+        return numeric if math.isfinite(numeric) and numeric > 0 else None
+    except ValueError:
+        pass
+    match = re.fullmatch(r'(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)', text)
+    if not match:
+        return None
+    seconds = int(match.group(1)) * 3600 + int(match.group(2)) * 60 + float(match.group(3))
+    return seconds if math.isfinite(seconds) and seconds > 0 else None
+
+
+def _stream_duration_seconds(stream):
+    if not isinstance(stream, dict):
+        return None
+    duration = _parse_duration_seconds(stream.get('duration'))
+    if duration is not None:
+        return duration
+    tags = stream.get('tags') or {}
+    for key, value in tags.items():
+        if str(key).casefold() == 'duration':
+            parsed = _parse_duration_seconds(value)
+            if parsed is not None:
+                return parsed
+    return None
+
+
+def _has_center_channel(stream):
+    if not isinstance(stream, dict):
+        return False
+    try:
+        channels = int(stream.get('channels') or 0)
+    except (TypeError, ValueError):
+        channels = 0
+    layout = str(stream.get('channel_layout') or '').strip().lower()
+    if not channels and not layout:
+        return False
+    if 'fc' in re.split(r'[+() ,]+', layout):
+        return True
+    if any(token in layout for token in ('quad', '2.1', 'stereo', 'mono')):
+        return False
+    return channels >= 5 or any(layout.startswith(prefix) for prefix in ('3.0', '3.1', '4.1', '5.', '6.', '7.'))
 
 
 def _safe_log_value(value):
@@ -130,21 +190,44 @@ def extract_activity(path, cache_dir, binary, audio_stream=0, deadline=None, pro
         FAILURES[key] = time.monotonic() + 300
         for expired in [item for item, deadline in list(FAILURES.items()) if deadline < time.monotonic()]:
             FAILURES.pop(expired, None)
-        probe = json.loads(_run_with_budget([binary('ffprobe'), '-v', 'error', '-show_entries',
-                                 'format=duration', '-of', 'json', str(path)], deadline, 15))
+        probe = json.loads(_run_with_budget([
+            binary('ffprobe'), '-v', 'error', '-show_entries',
+            'format=duration:stream=codec_type,duration,channels,channel_layout:stream_tags=DURATION',
+            '-of', 'json', str(path)], deadline, 15))
         duration = float(probe['format']['duration'])
+        streams = probe.get('streams') or []
+        audio_streams = [s for s in streams if isinstance(s, dict) and s.get('codec_type') == 'audio']
+        video_streams = [s for s in streams if isinstance(s, dict) and s.get('codec_type') == 'video']
+        selected_audio = audio_streams[audio_stream] if 0 <= audio_stream < len(audio_streams) else None
+        duration_candidates = [duration] if math.isfinite(duration) and 1200 <= duration <= 14400 else []
+        for stream in (selected_audio, video_streams[0] if video_streams else None):
+            stream_duration = _stream_duration_seconds(stream)
+            if stream_duration is not None and 1200 <= stream_duration <= 14400:
+                duration_candidates.append(stream_duration)
+        if duration_candidates:
+            duration = min(duration_candidates)
         if not math.isfinite(duration) or not 1200 <= duration <= 14400:
             raise ValueError('Duration outside timing-filter range (20 minutes to 4 hours)')
+        use_center = _has_center_channel(selected_audio)
         starts = np.array([round((duration - WINDOW_SECONDS) * fraction, 1) for fraction in FRACTIONS])
         activity = []
         for index, start in enumerate(starts, 1):
             sampled = time.monotonic()
             _progress(progress, 'audio_sample', {'index': index, 'total': len(starts), 'start_seconds': float(start)})
-            logging.info('BAZARR Audio sample started for %s: window=%s/%s start=%.3f duration=%s audio_stream=%s remaining=%.3fs',
-                         path, index, len(starts), start, WINDOW_SECONDS, audio_stream, _timeout(deadline, VALIDATION_SECONDS))
-            raw = _run_with_budget([binary('ffmpeg'), '-nostdin', '-v', 'error', '-ss', str(start),
-                        '-i', str(path), '-map', '0:a:%d' % audio_stream, '-t', str(WINDOW_SECONDS),
-                        '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', '-c:a', 'pcm_s16le', 'pipe:1'], deadline, 35)
+            logging.info('BAZARR Audio sample started for %s: window=%s/%s start=%.3f duration=%s audio_stream=%s center=%s remaining=%.3fs',
+                         path, index, len(starts), start, WINDOW_SECONDS, audio_stream, use_center,
+                         _timeout(deadline, VALIDATION_SECONDS))
+            base_cmd = [binary('ffmpeg'), '-nostdin', '-v', 'error', '-ss', str(start),
+                        '-i', str(path), '-map', '0:a:%d' % audio_stream, '-t', str(WINDOW_SECONDS), '-vn']
+            tail_cmd = ['-ar', '16000', '-f', 's16le', '-c:a', 'pcm_s16le', 'pipe:1']
+            if use_center:
+                try:
+                    raw = _run_with_budget(base_cmd + ['-af', _CENTER_AUDIO_FILTER] + tail_cmd, deadline, 35)
+                except subprocess.CalledProcessError:
+                    use_center = False
+                    raw = _run_with_budget(base_cmd + ['-ac', '1'] + tail_cmd, deadline, 35)
+            else:
+                raw = _run_with_budget(base_cmd + ['-ac', '1'] + tail_cmd, deadline, 35)
             # WebRTC supports 20 ms PCM frames; average five frames into each 100 ms bin.
             expected = WINDOW_SECONDS * 16000 * 2
             if len(raw) < expected - 3200:
@@ -231,17 +314,44 @@ def evaluate_activity(duration, starts, activity, intervals, search=False):
         candidates.append({'score': float(combined[best]), 'offset_seconds': float(offsets[best]),
                            'rate': rate, 'peak_z': peak_z,
                            'local_offsets_seconds': offsets[scores.argmax(axis=1)].tolist(),
-                           'window_scores': scores[:, best].tolist()})
+                           'window_scores': scores[:, best].tolist(),
+                           '_scores': scores})
     best = max(candidates, key=lambda candidate: candidate['score'])
+    best_scores = best.pop('_scores')
     window_scores = np.asarray(best['window_scores'])
     strong_peak = best['score'] >= 0.18 and best['peak_z'] >= 5
     strong_correlation = best['score'] >= 0.25 and best['peak_z'] >= 4
-    # A good majority must not hide a wrong middle or ending. All informative
-    # windows must support the same transform; sparse activity is inconclusive.
-    best['accepted'] = bool((strong_peak or strong_correlation)
-                            and (window_scores >= 0.15).all()
-                            and all(abs(offset - best['offset_seconds']) <= 1.5
-                                    for offset in best['local_offsets_seconds']))
+    best_offset = best['offset_seconds']
+    near_mask = np.abs(offsets - best_offset) <= 1.5
+    far_mask = np.abs(offsets - best_offset) > 3.0
+    supported = []
+    conflicting = []
+    for idx, (w_score, local_offset) in enumerate(zip(window_scores, best['local_offsets_seconds'])):
+        row = best_scores[idx]
+        far_values = row[far_mask]
+        far_max = float(far_values.max()) if len(far_values) else 0.0
+        far_mean = float(far_values.mean()) if len(far_values) else 0.0
+        far_std = max(float(far_values.std()), 0.001) if len(far_values) else 0.001
+        near_score = float(row[near_mask].max()) if near_mask.any() else float(w_score)
+        near_z = (near_score - far_mean) / far_std
+        far_z = (far_max - far_mean) / far_std
+        strict_ok = bool(w_score >= 0.15 and abs(local_offset - best_offset) <= 1.5)
+        local_peak_ok = bool(w_score >= 0.18 and near_z >= 3.0 and near_score >= far_max - 0.05)
+        supported.append(strict_ok or local_peak_ok)
+        conflicting.append(bool(not (strict_ok or local_peak_ok) and far_max >= 0.30 and far_z >= 4.0))
+    all_supported = all(supported)
+    # Tolerate at most one uninformative interior window (e.g. prolonged battle/music)
+    # only when both earliest and latest valid windows are strongly confirmed and the
+    # interior outlier shows no contradictory shift peak.
+    interior_outlier_ok = bool(
+        len(supported) >= 4
+        and sum(supported) == len(supported) - 1
+        and supported[0] and supported[-1]
+        and not any(conflicting)
+        and all(window_scores[i] >= 0.18 for i, ok in enumerate(supported) if ok)
+        and float(np.mean([window_scores[i] for i, ok in enumerate(supported) if ok])) >= 0.25
+    )
+    best['accepted'] = bool((strong_peak or strong_correlation) and (all_supported or interior_outlier_ok))
     best['reason'] = 'timing_match' if best['accepted'] else 'timing_not_confirmed'
     best['windows'] = int(valid.sum())
     return best
@@ -270,6 +380,184 @@ def evaluate_reference_alignment(duration, starts, reference_intervals, candidat
     """Compare cue activity against a subtitle track muxed with the video."""
     reference_activity = _activity_from_intervals(duration, starts, reference_intervals)
     return evaluate_activity(duration, starts, reference_activity, candidate_intervals)
+
+
+def _select_bitmap_subtitle_stream(streams, expected_language):
+    from .audio_reference import normalize_audio_language
+
+    wanted = normalize_audio_language(expected_language)
+    eligible = []
+    for stream in streams or []:
+        if not isinstance(stream, dict):
+            continue
+        codec = str(stream.get('codec_name') or '').strip().casefold()
+        if stream.get('codec_type') != 'subtitle' or codec not in BITMAP_SUBTITLE_CODECS:
+            continue
+        tags = {str(key).casefold(): value for key, value in (stream.get('tags') or {}).items()}
+        lang = normalize_audio_language(tags.get('language'))
+        if wanted and lang != wanted:
+            continue
+        if not wanted and not lang:
+            continue
+        title = str(tags.get('title') or '')
+        disposition = stream.get('disposition') or {}
+        if (disposition.get('forced') in (1, '1', True)
+                or disposition.get('comment') in (1, '1', True)
+                or _BITMAP_EXCLUDED_TITLE.search(title)):
+            continue
+        index = stream.get('index')
+        if isinstance(index, bool) or not isinstance(index, (int, str)) or not str(index).isdigit():
+            continue
+        sdh = disposition.get('hearing_impaired') in (1, '1', True) or bool(_BITMAP_SDH_TITLE.search(title))
+        eligible.append(((sdh, int(index)), int(index), codec, title))
+    return min(eligible, default=None)
+
+
+def _bitmap_packets_to_intervals(packets, codec, origin):
+    items = []
+    for packet in packets or []:
+        try:
+            pts = float(packet['pts_time']) - origin
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if not math.isfinite(pts) or pts < 0:
+            continue
+        dur = _parse_duration_seconds(packet.get('duration_time'))
+        try:
+            size = int(packet.get('size') or 0)
+        except (TypeError, ValueError):
+            size = 0
+        items.append((pts, dur, size))
+    items.sort(key=lambda item: item[0])
+    intervals = []
+    if codec == 'hdmv_pgs_subtitle':
+        current_start = None
+        for pts, dur, size in items:
+            if size > 100:
+                if current_start is not None and 0 < pts - current_start <= 20:
+                    intervals.append((current_start, pts))
+                current_start = pts
+            else:
+                if current_start is not None:
+                    if 0 < pts - current_start <= 20:
+                        intervals.append((current_start, pts))
+                    current_start = None
+    else:
+        for pts, dur, _ in items:
+            if dur is not None and 0 < dur <= 20:
+                intervals.append((pts, pts + dur))
+    return intervals
+
+
+def extract_bitmap_subtitle_activity(video_path, cache_dir, binary, audio_reference, starts, duration, deadline=None):
+    """Build bounded cue-activity windows from an embedded PGS/VobSub stream without OCR."""
+    if not video_path or not isinstance(audio_reference, dict):
+        return None
+    try:
+        path = Path(video_path).resolve(strict=True)
+        if not path.is_file():
+            return None
+        stat = path.stat()
+    except (OSError, ValueError, TypeError):
+        return None
+    try:
+        probe = json.loads(_run_with_budget([
+            binary('ffprobe'), '-v', 'error', '-select_streams', 's', '-show_entries',
+            'format=start_time:stream=index,codec_type,codec_name:stream_tags=language,title:'
+            'stream_disposition=forced,comment,hearing_impaired', '-of', 'json', str(path)], deadline, 15))
+    except (TimeoutError, subprocess.TimeoutExpired):
+        raise
+    except Exception:
+        return None
+    selected = _select_bitmap_subtitle_stream(probe.get('streams'), audio_reference.get('language'))
+    if selected is None:
+        return None
+    _, stream_index, codec, _ = selected
+    raw_origin = (probe.get('format') or {}).get('start_time')
+    try:
+        origin = float(raw_origin) if raw_origin is not None and not isinstance(raw_origin, bool) else 0.0
+    except (TypeError, ValueError, OverflowError):
+        origin = 0.0
+    if not math.isfinite(origin):
+        origin = 0.0
+    starts_arr = np.asarray(starts, dtype=np.float64)
+    identity = [BITMAP_REF_VERSION, str(path), stat.st_size, stat.st_mtime_ns, stream_index,
+                codec, origin, [round(float(s), 2) for s in starts_arr]]
+    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    cache_dir = Path(cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache = cache_dir / ('bitmap-ref-' + key + '.npz')
+    lock = LOCKS[int(key[:2], 16) % len(LOCKS)]
+    if not lock.acquire(timeout=_timeout(deadline, VALIDATION_SECONDS)):
+        raise TimeoutError('Timed out waiting for bitmap subtitle reference cache')
+    try:
+        if cache.exists():
+            try:
+                with np.load(cache, allow_pickle=False) as saved:
+                    activity = saved['activity']
+                    if activity.shape == (len(starts_arr), WINDOW_SECONDS * HZ) and np.isfinite(activity).all():
+                        return activity
+            except (OSError, ValueError, KeyError):
+                pass
+        width = WINDOW_SECONDS * HZ
+        windows = []
+        for start in starts_arr:
+            begin = origin + max(0.0, float(start) - 15.0)
+            end = origin + float(start) + WINDOW_SECONDS + 15.0
+            sample = json.loads(_run_with_budget([
+                binary('ffprobe'), '-v', 'error', '-select_streams', str(stream_index),
+                '-read_intervals', '%.3f%%%.3f' % (begin, end),
+                '-show_entries', 'packet=pts_time,duration_time,size',
+                '-of', 'json', str(path)], deadline, 25))
+            intervals = _bitmap_packets_to_intervals(sample.get('packets'), codec, origin)
+            window = np.zeros(width, dtype=np.float64)
+            for left_s, right_s in intervals:
+                left_i = max(0, int(round((left_s - float(start)) * HZ)))
+                right_i = min(width, int(round((right_s - float(start)) * HZ)))
+                if right_i > left_i:
+                    window[left_i:right_i] = 1.0
+            windows.append(window)
+        activity = np.asarray(windows, dtype=np.float64)
+        with tempfile.NamedTemporaryFile(dir=cache_dir, suffix='.npz', delete=False) as temp:
+            temporary = Path(temp.name)
+        try:
+            np.savez_compressed(temporary, activity=activity)
+            os.replace(temporary, cache)
+        finally:
+            temporary.unlink(missing_ok=True)
+        logging.info('BAZARR Embedded bitmap subtitle reference cached for %s: stream=%s codec=%s windows=%s',
+                     _safe_log_value(path), stream_index, codec, len(windows))
+        return activity
+    finally:
+        lock.release()
+
+
+def _bitmap_reference_verification(video, text, intervals, audio_reference, duration, starts, binary,
+                                   cache_dir, deadline):
+    """Fallback speech-activity check against an embedded PGS/VobSub track."""
+    activity = extract_bitmap_subtitle_activity(
+        getattr(video, 'original_path', None), cache_dir, binary, audio_reference, starts, duration,
+        deadline=deadline)
+    if activity is None:
+        return None, None
+    initial = evaluate_activity(duration, starts, activity, intervals)
+    logging.info('BAZARR Embedded bitmap subtitle timing before sync for %s: %s',
+                 _safe_log_value(video.original_path), json.dumps(initial))
+    if initial['accepted']:
+        return text, initial
+    correction = evaluate_activity(duration, starts, activity, intervals, search=True)
+    logging.info('BAZARR Embedded bitmap subtitle timing search for %s: %s',
+                 _safe_log_value(video.original_path), json.dumps(correction))
+    if not correction['accepted']:
+        return None, correction
+    proposed = apply_timing_transform(text, correction['rate'], correction['offset_seconds'])
+    verified = evaluate_activity(duration, starts, activity, parse_intervals(proposed))
+    logging.info('BAZARR Embedded bitmap subtitle timing after sync for %s: %s offset_seconds=%.3f rate=%.8f',
+                 _safe_log_value(video.original_path), json.dumps(verified),
+                 correction['offset_seconds'], correction['rate'])
+    if verified['accepted']:
+        return proposed, verified
+    return None, verified
 
 
 
@@ -458,6 +746,26 @@ def validate_download(video, subtitle, progress=None):
             # peak, including when the original timestamps already match.
             candidate = referenced_candidate
             subtitle.audio_timing_method = 'embedded_original_dialogue'
+        elif candidate is None and not evidence.get('reference_present'):
+            bitmap_candidate = None
+            try:
+                bitmap_candidate, bitmap_evidence = _bitmap_reference_verification(
+                    video, text, intervals, reference, duration, starts, get_binary,
+                    os.path.join(args.config_dir, 'cache', 'subtitle-reference'), deadline)
+            except (TimeoutError, subprocess.TimeoutExpired):
+                raise
+            except Exception as error:
+                logging.warning('BAZARR Embedded bitmap subtitle reference unavailable for %s (%s)',
+                                _safe_log_value(video.original_path), type(error).__name__)
+                bitmap_evidence = None
+            if bitmap_candidate is not None:
+                candidate = bitmap_candidate
+                subtitle.audio_timing_method = 'embedded_subtitle_activity'
+            else:
+                logging.info('BAZARR Subtitle timing remains inconclusive for %s: %s',
+                             _safe_log_value(video.original_path), json.dumps(evidence))
+                return rejected(failure_reason, 'Timing remains unconfirmed: ' +
+                                str(evidence.get('detail') or evidence.get('reason') or 'insufficient evidence'))
         elif candidate is None or evidence.get('reference_present'):
             logging.info('BAZARR Subtitle timing remains inconclusive for %s: %s',
                          _safe_log_value(video.original_path), json.dumps(evidence))

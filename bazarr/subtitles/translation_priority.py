@@ -24,13 +24,27 @@ def counts_as_available_subtitle(item, use_embedded_subs):
     return False
 
 
+_BITMAP_SUBTITLE_CODECS = frozenset({
+    'pgs', 'hdmv_pgs_subtitle', 'vobsub', 'dvd_subtitle', 'dvb_subtitle', 'dvbsub', 'xsub',
+})
+
+
+def is_bitmap_embedded_subtitle(item):
+    """Return whether an embedded subtitle item is known to be a bitmap stream."""
+    if item.get('embedded_track_id') is None:
+        return False
+    codec = str(item.get('format') or item.get('codec') or '').strip().casefold()
+    return codec in _BITMAP_SUBTITLE_CODECS
+
+
 def append_original_language(languages, original_code2, existing):
     """Add an external original-language search when no usable source already exists."""
     if not original_code2 or original_code2 in ('zh', 'zt'):
         return list(languages), None
     available = any(
         item.get('code2') == original_code2 and not item.get('forced') and
-        (item.get('embedded_track_id') is not None or item.get('path'))
+        ((item.get('embedded_track_id') is not None and not is_bitmap_embedded_subtitle(item))
+         or item.get('path'))
         for item in existing)
     result = list(languages)
     candidate = (original_code2, 'False', 'False')

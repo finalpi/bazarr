@@ -24,21 +24,47 @@ from .audio_validation import validate_download
 from .translation_priority import append_original_language
 
 
+def _annotate_embedded_formats(existing, ffprobe_cache):
+    if not existing or not ffprobe_cache:
+        return existing
+    try:
+        import pickle
+        cached = pickle.loads(ffprobe_cache)
+        tracks = (cached.get('ffprobe') or {}).get('subtitle') or []
+        formats_by_id = {
+            track.get('id'): track.get('format')
+            for track in tracks if isinstance(track, dict) and track.get('id') is not None
+        }
+        if not formats_by_id:
+            return existing
+        annotated = []
+        for item in existing:
+            track_id = item.get('embedded_track_id')
+            if track_id is not None and track_id in formats_by_id and 'format' not in item:
+                annotated.append(dict(item, format=formats_by_id[track_id]))
+            else:
+                annotated.append(item)
+        return annotated
+    except Exception:
+        return existing
+
+
 def _add_original_language_download(path, media_type, languages):
     if not settings.translator.auto_download_original_language or settings.general.single_language:
         return list(languages), None
     try:
         if media_type == 'series':
             item = database.execute(
-                select(TableShows.originalLanguage, TableEpisodes.sonarrEpisodeId)
+                select(TableShows.originalLanguage, TableEpisodes.sonarrEpisodeId, TableEpisodes.ffprobe_cache)
                 .select_from(TableEpisodes).join(TableShows)
                 .where(TableEpisodes.path == path_mappings.path_replace_reverse(path))).first()
             existing = get_subtitles(sonarr_episode_id=item.sonarrEpisodeId) if item else []
         else:
             item = database.execute(
-                select(TableMovies.originalLanguage, TableMovies.radarrId)
+                select(TableMovies.originalLanguage, TableMovies.radarrId, TableMovies.ffprobe_cache)
                 .where(TableMovies.path == path_mappings.path_replace_reverse_movie(path))).first()
             existing = get_subtitles(radarr_id=item.radarrId) if item else []
+        existing = _annotate_embedded_formats(existing, getattr(item, 'ffprobe_cache', None) if item else None)
         original_code2 = alpha2_from_language(item.originalLanguage) if item else None
         return append_original_language(languages, original_code2, existing)
     except Exception:

@@ -641,6 +641,23 @@ class SubhdSubtitle(Subtitle):
         return matches
 
 
+class SubhdVerificationRequired(ValueError):
+    """Raised when SubHD gates download behind interactive WeChat verification."""
+
+
+def _is_wechat_verification_response(payload):
+    if not payload:
+        return False
+    try:
+        data = json.loads(payload.decode('utf-8', 'replace') if isinstance(payload, bytes) else str(payload))
+        return isinstance(data, dict) and data.get('wechatRequired') is True
+    except (ValueError, TypeError):
+        return b'"wechatRequired":true' in payload if isinstance(payload, bytes) else '"wechatRequired":true' in str(payload)
+
+
+_PROXY_TRANSPORT_EXIT_CODES = frozenset({7, 28, 35, 52, 56})
+
+
 class SubhdProvider(Provider):
     languages = {Language('zho'), Language('zho', 'CN'), Language('zho', 'TW')}
     video_types = (Episode, Movie)
@@ -705,17 +722,31 @@ class SubhdProvider(Provider):
     def _request(self, *args, **kwargs):
         self._wait()
         if self._use_proxy:
-            return self._curl(*args, proxy_url=self._proxy_url, **kwargs)
+            try:
+                return self._curl(*args, proxy_url=self._proxy_url, **kwargs)
+            except subprocess.CalledProcessError as error:
+                if error.returncode in _PROXY_TRANSPORT_EXIT_CODES:
+                    logger.warning('SubHD dedicated proxy transport failed (exit %s); resetting proxy mode',
+                                   error.returncode)
+                    self._use_proxy = False
+                raise
         try:
             return self._curl(*args, **kwargs)
         except subprocess.CalledProcessError as error:
+            if _is_wechat_verification_response(getattr(error, 'stdout', None)):
+                raise SubhdVerificationRequired('SubHD requires WeChat verification for download') from None
             stderr = error.stderr or b''
             if not self._proxy_url or not any(code in stderr for code in (b'403', b'429')):
                 raise
             logger.info('SubHD direct access was rate limited; using its dedicated proxy for this session')
             self._use_proxy = True
             self._wait()
-            return self._curl(*args, proxy_url=self._proxy_url, **kwargs)
+            try:
+                return self._curl(*args, proxy_url=self._proxy_url, **kwargs)
+            except subprocess.CalledProcessError as proxy_error:
+                if proxy_error.returncode in _PROXY_TRANSPORT_EXIT_CODES:
+                    self._use_proxy = False
+                raise
 
     @staticmethod
     def _parse_results(body):
@@ -872,6 +903,8 @@ class SubhdProvider(Provider):
                     result = json.loads(self._request(
                         host + '/api/sub/down', method='POST', body={'sid': subtitle_id},
                         cookie_jar=jar, referer=host + '/down/' + subtitle_id).decode('utf-8'))
+                    if isinstance(result, dict) and result.get('wechatRequired') is True:
+                        raise SubhdVerificationRequired('SubHD requires WeChat verification for download')
                     url = result.get('url') if result.get('success') else None
                     parsed = urlparse(url or '')
                     stage = 'validate_download_url'
@@ -889,6 +922,14 @@ class SubhdProvider(Provider):
                         'elapsed_seconds': round(time.monotonic() - started, 3),
                     }, ensure_ascii=False))
                     return content
+            except SubhdVerificationRequired:
+                subtitle.download_failure_reason = 'verification_required'
+                logging.warning('BAZARR SubHD download requires interactive verification: %s', json.dumps({
+                    'provider': 'subhd', 'subtitle_id': _safe_subtitle_id(subtitle),
+                    'stage': stage, 'reason': 'wechat_verification_required',
+                    'elapsed_seconds': round(time.monotonic() - started, 3),
+                }, ensure_ascii=False))
+                raise
             except (BadZipFile, OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as error:
                 last_error_type = type(error).__name__
                 exit_code = getattr(error, 'returncode', None)
@@ -917,7 +958,8 @@ class SubhdProvider(Provider):
             extracted, subtitle_format = _extract_download(content, subtitle)
         except (BadZipFile, OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as error:
             subtitle.content = None
-            subtitle.download_failure_reason = 'download_failed'
+            if not subtitle.download_failure_reason:
+                subtitle.download_failure_reason = 'download_failed'
             logging.warning('BAZARR SubHD download could not finish: %s', json.dumps({
                 'provider': 'subhd', 'subtitle_id': _safe_subtitle_id(subtitle),
                 'exception_type': type(error).__name__,

@@ -651,6 +651,74 @@ class SZProviderPool(ProviderPool):
                 logger.debug('Only one subtitle downloaded')
                 break
 
+        # --- VALIDATED MOVIE FALLBACK ---
+        # When audio/reference timing validation is active, release metadata like
+        # edition (IMAX) or misclassified source (WEBDL vs BluRay) can push genuine
+        # movie subtitles below min_score. Allow a bounded second pass for strong
+        # movie-identity matches and let subtitle_validator prove real alignment.
+        downloaded_lang_keys = {str(s.language) for s in downloaded_subtitles}
+        missing_lang_keys = {str(lang) for lang in languages} - downloaded_lang_keys
+        if (missing_lang_keys and
+            subtitle_validator is not None and
+            not is_episode and
+            min_score > 0):
+            import re as _re
+            fallback_min_score = int(max_score * 0.50)
+            low_quality_re = _re.compile(
+                r'(?i)(?:^|[^a-z0-9])(?:hdcam|cam|camrip|hdts|ts|telesync|tc|telecine|workprint|scr|dvdscr)(?:[^a-z0-9]|$)'
+            )
+            attempts_by_lang = {}
+            provider_attempts = {}
+            for subtitle, score, score_without_hash, matches, orig_matches in scored_subtitles:
+                if not missing_lang_keys:
+                    break
+                if score >= min_score:
+                    continue
+                if score < fallback_min_score:
+                    break
+                if subtitle.provider_name == 'whisperai':
+                    continue
+                lang_key = str(subtitle.language)
+                if lang_key not in missing_lang_keys:
+                    continue
+                if subtitle.hearing_impaired_verifiable and "hearing_impaired" not in matches and \
+                        hearing_impaired in ("force HI", "force non-HI"):
+                    continue
+                if not ("imdb_id" in orig_matches or {"title", "year"}.issubset(orig_matches)):
+                    continue
+                release_text = str(getattr(subtitle, 'release_info', '') or '')
+                if low_quality_re.search(release_text):
+                    logger.debug('%r: Skipping low-quality release in validated movie fallback: %s',
+                                 subtitle, release_text)
+                    continue
+                if attempts_by_lang.get(lang_key, 0) >= 6:
+                    continue
+                if subtitle.provider_name == 'opensubtitlescom' and provider_attempts.get('opensubtitlescom', 0) >= 4:
+                    continue
+                subtitle.use_original_format = use_original_format
+                rejection_check = getattr(self, 'subtitle_rejection_check', None)
+                if rejection_check is not None and rejection_check(video, subtitle):
+                    logger.info('Skipping previously rejected subtitle for this media')
+                    continue
+                attempts_by_lang[lang_key] = attempts_by_lang.get(lang_key, 0) + 1
+                provider_attempts[subtitle.provider_name] = provider_attempts.get(subtitle.provider_name, 0) + 1
+                logger.info('Trying validated movie fallback candidate %r (score %d/%d, matches %r)',
+                            subtitle, score, max_score, sorted(orig_matches))
+                if self.download_subtitle(subtitle):
+                    if not subtitle_validator(video, subtitle):
+                        logger.info('Fallback movie subtitle rejected by audio validation; trying next candidate')
+                        continue
+                    subtitle.score = score
+                    downloaded_subtitles.append(subtitle)
+                    missing_lang_keys.discard(lang_key)
+                else:
+                    rejection_record = getattr(self, 'subtitle_rejection_record', None)
+                    if rejection_record is not None:
+                        rejection_record(video, subtitle)
+                if only_one and downloaded_subtitles:
+                    logger.debug('Only one subtitle downloaded')
+                    break
+
         # --- WHISPER FALLBACK PRECONDITIONS ---
         # 1. No regular provider results with at least minimum score
         # 2. We are in a Bulk Task or Single Series search

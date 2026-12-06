@@ -269,10 +269,12 @@ def _queue_missing_chinese_translation(video_path, source_path=None, source_lang
         source_languages = list(dict.fromkeys(source_languages))
         supplied_path, supplied_language = source_path, source_language
         source_path = source_language = None
+        bitmap_codecs = {'pgs', 'hdmv_pgs_subtitle', 'vobsub', 'dvd_subtitle', 'dvb_subtitle', 'dvbsub', 'xsub'}
         for language in source_languages:
             embedded = sorted(
                 (item for item in existing if item['code2'] == language and
-                 item.get('embedded_track_id') is not None and not item.get('forced')),
+                 item.get('embedded_track_id') is not None and not item.get('forced') and
+                 str(item.get('format') or item.get('codec') or '').strip().casefold() not in bitmap_codecs),
                 key=lambda item: bool(item.get('hi')))
             if embedded:
                 try:

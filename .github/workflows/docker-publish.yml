@@ -55,6 +55,7 @@ jobs:
           tests/audio_validation/test_season_save_boundaries.py
           tests/audio_validation/test_openai_translation.py
           tests/audio_validation/test_cue_guard.py
+          tests/audio_validation/test_movie_matching_optimizations.py
           -q
 
   publish:
