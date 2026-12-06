@@ -136,6 +136,10 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                                                                        hearing_impaired=hi_required,
                                                                        use_original_format=original_format in (1, "1", "True", True),
                                                                        fallback_allowed=fallback_allowed,
+                                                                       allow_movie_trials=(
+                                                                           media_type == 'movie' and not is_upgrade
+                                                                           and forced_minimum_score is None
+                                                                           and settings.audio_validation.enabled),
                                                                        subtitle_validator=validate_download)
                     except Exception as e:
                         logging.exception(f'BAZARR Error downloading Subtitles for this file {path}: {repr(e)}')

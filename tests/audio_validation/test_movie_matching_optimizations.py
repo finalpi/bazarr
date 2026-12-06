@@ -18,6 +18,7 @@ from subliminal import Movie
 from subzero.language import Language
 
 from subliminal_patch.providers.subhd import SubhdProvider, SubhdSubtitle, SubhdVerificationRequired
+from subliminal_patch.movie_fallback import trial_candidates
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -217,6 +218,7 @@ def test_validated_movie_fallback_accepts_subthreshold_bluray_and_skips_cam():
         'compute_score': lambda matches, sub, video, hi=None: (scores_map[sub.id], scores_map[sub.id]),
         'operator': operator,
         'logger': logging.getLogger('test-fallback'),
+        'trial_candidates': trial_candidates,
     }
     exec(compile(ast.Module(body=[node], type_ignores=[]), 'core.py', 'exec'), ns)
     fn = ns['download_best_subtitles']
@@ -239,8 +241,12 @@ def test_validated_movie_fallback_accepts_subthreshold_bluray_and_skips_cam():
     downloaded = []
     pool = SimpleNamespace(download_subtitle=lambda s: downloaded.append(s.id) or True,
                            providers=['opensubtitlescom', 'subdl', 'assrt'])
+    def validate(video, sub):
+        sub.audio_timing_validated = sub.id == 'bluray_good'
+        return sub.audio_timing_validated
+
     result = fn(pool, subs, DummyMovie(), {lang}, min_score=126,
-                subtitle_validator=lambda video, sub: sub.id == 'bluray_good')
+                allow_movie_trials=True, subtitle_validator=validate)
     assert [s.id for s in result] == ['bluray_good']
     # CAM release was skipped; low_sub never needed.
     assert downloaded == ['imax_bad', 'bluray_good']
@@ -250,6 +256,43 @@ def test_validated_movie_fallback_accepts_subthreshold_bluray_and_skips_cam():
     no_val = fn(pool, subs[1:], DummyMovie(), {lang}, min_score=126, subtitle_validator=None)
     assert no_val == []
     assert downloaded == []
+
+    # Upgrades and disabled timing checks keep the original threshold.
+    assert not fn(pool, subs[1:], DummyMovie(), {lang}, min_score=126,
+                  allow_movie_trials=False, subtitle_validator=validate)
+    assert not downloaded
+    # A stale flag or a validator that returns True without actually checking
+    # timing cannot promote a subthreshold download.
+    assert not fn(pool, subs[1:], DummyMovie(), {lang}, min_score=126,
+                  allow_movie_trials=True, subtitle_validator=lambda *_: True)
+    assert downloaded == ['bluray_good']
+
+
+def test_movie_trials_diversify_eligible_providers_and_ignore_duplicates_and_wrong_year():
+    def entry(provider, subid, score, year=2026, matches=('title', 'year')):
+        sub = SimpleNamespace(provider_name=provider, id=subid, language='zh', release_info='BluRay',
+                              hearing_impaired_verifiable=False, year=year)
+        return sub, score, score, set(matches), set(matches)
+
+    ranked = [entry('a', 'wrong-year', 115, year=1997), entry('a', 'weak', 114, matches=('title',)),
+              *[entry('a', n, 113 - n) for n in range(6)], entry('subhd', 's6sIf8', 104),
+              entry('subhd', 's6sIf8', 104), entry('other', 'too-low', 80)]
+    candidates = list(trial_candidates(ranked, SimpleNamespace(year=2026), 126, 180, {'zh'}, 'prefer'))
+    assert [r[0].id for r in candidates] == [0, 's6sIf8', 1, 2, 3, 4, 5]
+    assert candidates[1][1] == 104
+
+
+def test_subhd_movie_identity_from_release_not_upload_date_or_search_keyword():
+    video = Movie('movie.mkv', '奥德赛', year=2026, alternative_titles=['The Odyssey'])
+    video.search_keyword = 'Wrong Film'
+    def matches(release):
+        return SubhdSubtitle(Language('zho'), 'id', 'https://subhd.me/a/id', release, video).get_matches(video)
+    actual = matches('奥德赛 The.Odyssey.2026.1080p.Bluray.10bit.DDP5.1.X265-NeoNoir.V2')
+    assert {'title', 'year'} <= actual
+    assert not actual.intersection({'edition', 'streaming_service'})
+    assert 'year' not in matches('The Odyssey 1997 1080p BluRay 2026-01-10')
+    assert 'title' not in matches('The Odyssey of Life 2026 BluRay')
+    assert 'title' not in matches('Wrong Film 2026 BluRay')
 
 
 def test_folder_title_extraction_and_alternative_title_merge():

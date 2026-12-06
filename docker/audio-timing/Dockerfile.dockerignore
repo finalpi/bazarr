@@ -18,6 +18,7 @@
 !custom_libs/
 !custom_libs/subliminal_patch/
 !custom_libs/subliminal_patch/core.py
+!custom_libs/subliminal_patch/movie_fallback.py
 !custom_libs/subliminal_patch/core_persistent.py
 !frontend/
 !frontend/build/

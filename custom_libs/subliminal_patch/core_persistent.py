@@ -52,6 +52,7 @@ def download_best_subtitles(
     use_original_format=False,
     fallback_allowed=False,
     subtitle_validator=None,
+    allow_movie_trials=False,
     **kwargs
 ):
     downloaded_subtitles = defaultdict(list)
@@ -81,6 +82,7 @@ def download_best_subtitles(
             use_original_format=use_original_format,
             fallback_allowed=fallback_allowed,
             subtitle_validator=subtitle_validator,
+            allow_movie_trials=allow_movie_trials,
         )
         logger.info("Downloaded %d subtitle(s)", len(subtitles))
         downloaded_subtitles[video].extend(subtitles)

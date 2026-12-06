@@ -74,6 +74,15 @@ Detailed behavior and benchmark notes are available in [audio timing filter](doc
 
 ## Enhanced Docker image
 
+Movie auto-search tries candidates above the configured metadata score first. For a missing
+language with timing validation enabled, a second pass can try candidates scoring at least
+50% with an IMDb match or a matching title and year. It tries the best eligible result from
+each provider before returning to the next result from the same source, with at most six
+downloads per missing language. A low-scoring candidate is saved only after the timing
+validator positively confirms it. Upgrades and explicit minimum scores retain their threshold.
+For SubHD movies, absent edition or streaming-service information earns no points. Movie
+identity uses parsed release titles, known film aliases and release years.
+
 SubHD can reuse a manually verified session across downloads and container restarts.
 On the enhanced image, request a code with
 `docker exec -u abc bazarr python3 /usr/local/bin/subhd-session.py code SUBTITLE_ID`.

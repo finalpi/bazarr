@@ -27,6 +27,7 @@ from concurrent.futures import as_completed
 from .extensions import provider_registry
 from .exceptions import MustGetBlacklisted
 from .score import compute_score, MAX_SCORES
+from .movie_fallback import trial_candidates
 from subliminal.utils import hash_napiprojekt, hash_opensubtitles, hash_shooter, hash_thesubdb
 from subliminal.video import VIDEO_EXTENSIONS, Video, Episode, Movie
 from subliminal.core import guessit, ProviderPool, io, is_windows_special_path, \
@@ -529,7 +530,8 @@ class SZProviderPool(ProviderPool):
         return True
 
     def download_best_subtitles(self, subtitles, video, languages, min_score=0, hearing_impaired=False, only_one=False,
-                                use_original_format=False, fallback_allowed=False, subtitle_validator=None):
+                                use_original_format=False, fallback_allowed=False, subtitle_validator=None,
+                                allow_movie_trials=False):
         """Download the best matching subtitles.
 
         patch:
@@ -574,6 +576,9 @@ class SZProviderPool(ProviderPool):
                 continue
 
             orig_matches = matches.copy()
+            # Scoring adds inferred signals (e.g. an IMDb match implies title and
+            # year). Keep the provider's own evidence intact for subsequent searches.
+            matches = orig_matches.copy()
 
             logger.debug('%r: Found matches %r', s, matches)
             score, score_without_hash = compute_score(matches, s, video, use_hearing_impaired)
@@ -658,38 +663,19 @@ class SZProviderPool(ProviderPool):
         # movie-identity matches and let subtitle_validator prove real alignment.
         downloaded_lang_keys = {str(s.language) for s in downloaded_subtitles}
         missing_lang_keys = {str(lang) for lang in languages} - downloaded_lang_keys
-        if (missing_lang_keys and
+        if (allow_movie_trials and missing_lang_keys and not (only_one and downloaded_subtitles) and
             subtitle_validator is not None and
             not is_episode and
             min_score > 0):
-            import re as _re
-            fallback_min_score = int(max_score * 0.50)
-            low_quality_re = _re.compile(
-                r'(?i)(?:^|[^a-z0-9])(?:hdcam|cam|camrip|hdts|ts|telesync|tc|telecine|workprint|scr|dvdscr)(?:[^a-z0-9]|$)'
-            )
             attempts_by_lang = {}
             provider_attempts = {}
-            for subtitle, score, score_without_hash, matches, orig_matches in scored_subtitles:
+            trials = trial_candidates(scored_subtitles, video, min_score, max_score,
+                                      missing_lang_keys, hearing_impaired)
+            for subtitle, score, score_without_hash, matches, orig_matches in trials:
                 if not missing_lang_keys:
                     break
-                if score >= min_score:
-                    continue
-                if score < fallback_min_score:
-                    break
-                if subtitle.provider_name == 'whisperai':
-                    continue
                 lang_key = str(subtitle.language)
                 if lang_key not in missing_lang_keys:
-                    continue
-                if subtitle.hearing_impaired_verifiable and "hearing_impaired" not in matches and \
-                        hearing_impaired in ("force HI", "force non-HI"):
-                    continue
-                if not ("imdb_id" in orig_matches or {"title", "year"}.issubset(orig_matches)):
-                    continue
-                release_text = str(getattr(subtitle, 'release_info', '') or '')
-                if low_quality_re.search(release_text):
-                    logger.debug('%r: Skipping low-quality release in validated movie fallback: %s',
-                                 subtitle, release_text)
                     continue
                 if attempts_by_lang.get(lang_key, 0) >= 6:
                     continue
@@ -705,7 +691,8 @@ class SZProviderPool(ProviderPool):
                 logger.info('Trying validated movie fallback candidate %r (score %d/%d, matches %r)',
                             subtitle, score, max_score, sorted(orig_matches))
                 if self.download_subtitle(subtitle):
-                    if not subtitle_validator(video, subtitle):
+                    subtitle.audio_timing_validated = False
+                    if not subtitle_validator(video, subtitle) or not subtitle.audio_timing_validated:
                         logger.info('Fallback movie subtitle rejected by audio validation; trying next candidate')
                         continue
                     subtitle.score = score

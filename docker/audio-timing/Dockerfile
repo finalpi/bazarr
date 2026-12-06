@@ -32,6 +32,7 @@ COPY bazarr/subtitles/tools/delete.py /app/bazarr/bin/bazarr/subtitles/tools/del
 COPY bazarr/subtitles/tools/translate/main.py bazarr/subtitles/tools/translate/traditional.py bazarr/subtitles/tools/translate/openai_profiles.py bazarr/subtitles/tools/translate/hi_filter.py bazarr/subtitles/tools/translate/cue_guard.py /app/bazarr/bin/bazarr/subtitles/tools/translate/
 COPY bazarr/subtitles/tools/translate/services/translator_factory.py bazarr/subtitles/tools/translate/services/openai_translator.py /app/bazarr/bin/bazarr/subtitles/tools/translate/services/
 COPY custom_libs/subliminal_patch/core.py custom_libs/subliminal_patch/core_persistent.py /app/bazarr/bin/custom_libs/subliminal_patch/
+COPY custom_libs/subliminal_patch/movie_fallback.py /app/bazarr/bin/custom_libs/subliminal_patch/movie_fallback.py
 COPY custom_libs/subliminal_patch/chinese.py /app/bazarr/bin/custom_libs/subliminal_patch/chinese.py
 COPY custom_libs/subliminal_patch/subtitle_coverage.py /app/bazarr/bin/custom_libs/subliminal_patch/subtitle_coverage.py
 COPY custom_libs/subliminal_patch/providers/subhd.py custom_libs/subliminal_patch/providers/r3sub.py custom_libs/subliminal_patch/providers/localsibling.py custom_libs/subliminal_patch/providers/subdl.py custom_libs/subliminal_patch/providers/utils.py custom_libs/subliminal_patch/providers/zimuku.py custom_libs/subliminal_patch/providers/assrt.py /app/bazarr/bin/custom_libs/subliminal_patch/providers/

@@ -602,6 +602,20 @@ def _extract_download_best(content, subtitle, _depth=0, _budget=None, _episode_c
     return content, subtitle_format, _selection_rank(record, score)
 
 
+def _movie_title_matches(parsed, video):
+    # A SubHD card can prepend the Chinese title to the English release name.
+    # Require the entire parsed title to consist of known aliases. A substring
+    # alone would also identify sequels and titles like "The Odyssey of Life".
+    aliases = {normalize_name(name) for name in title_variants(video)} - {''}
+    for title in parsed if isinstance(parsed, list) else [parsed]:
+        if not isinstance(title, str):
+            continue
+        name = normalize_name(re.sub(r'^未关联\s*', '', title.strip()))
+        if name in aliases or any(name == a + b for a in aliases for b in aliases):
+            return True
+    return False
+
+
 class SubhdSubtitle(Subtitle):
     provider_name = 'subhd'
 
@@ -632,7 +646,19 @@ class SubhdSubtitle(Subtitle):
 
     def get_matches(self, video):
         kind = 'episode' if isinstance(video, Episode) else 'movie'
-        matches = guess_matches(video, guessit(self.release_info, {'type': kind}))
+        parsed = guessit(self.release_info, {'type': kind})
+        matches = guess_matches(video, parsed)
+        if isinstance(video, Movie):
+            # Missing fields on both sides provide no release-specific evidence.
+            for field in ('edition', 'streaming_service'):
+                if not parsed.get(field) or not getattr(video, field, None):
+                    matches.discard(field)
+            matches.discard('year')
+            if parsed.get('year') and str(parsed['year']) == str(video.year):
+                matches.add('year')
+            if _movie_title_matches(parsed.get('title'), video):
+                matches.add('title')
+            return matches
         normalized = normalize_name(self.release_info)
         aliases = title_variants(video, include_search_keyword=True)
         if any(normalize_name(alias) in normalized for alias in aliases if len(normalize_name(alias)) >= 3):
