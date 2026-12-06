@@ -9,9 +9,40 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
 BASE = 'https://subhd.me'
+NOTICE_COOLDOWN_SECONDS = 300
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def notify(code):
+    if not re.fullmatch(r'[0-9]{6}', code):
+        raise ValueError('Expected six digits')
+    url = os.environ['SUBHD_NOTICE_URL']
+    endpoint = urlsplit(url)
+    if (endpoint.scheme not in ('http', 'https') or not endpoint.hostname or endpoint.username is not None
+            or endpoint.query or endpoint.fragment or endpoint.path != '/api/open/official/send'):
+        raise ValueError('Invalid SubHD notification endpoint')
+    key = Path(os.environ['SUBHD_NOTICE_KEY_FILE']).read_text().strip()
+    if not key:
+        raise ValueError('Empty notification key')
+    body = json.dumps({'name': '火星研究社', 'message': code, 'waitReplyMs': 8000}).encode()
+    req = Request(url, data=body, headers={'Content-Type': 'application/json', 'X-API-Key': key})
+    with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=15) as response:
+        # HTTP acceptance is reported separately from delivery to the user's device.
+        payload = response.read(65536)
+        if payload:
+            result = json.loads(payload)
+            if isinstance(result, dict) and (result.get('success') is False or result.get('ok') is False):
+                raise ValueError('Notification API rejected the request')
 
 
 def request(path, jar, referer, body=None):
@@ -25,9 +56,13 @@ def request(path, jar, referer, body=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('code', 'status'))
+    parser.add_argument('action', choices=('code', 'status', 'notify', 'test'))
     parser.add_argument('sid', help='Alphanumeric SubHD subtitle ID')
     args = parser.parse_args()
+    if args.action == 'test':
+        notify(args.sid)
+        print('Notification API accepted the test')
+        return
     if not re.fullmatch(r'[A-Za-z0-9]{1,40}', args.sid):
         parser.error('Invalid SubHD subtitle ID')
     os.umask(0o077)
@@ -38,11 +73,14 @@ def main():
     with (directory / '.session.lock').open('a') as lock, tempfile.TemporaryDirectory(dir=directory) as tmp:
         fcntl.flock(lock, fcntl.LOCK_EX)
         jar = Path(tmp) / 'working.cookies'
+        last_notice = directory / '.last-notice'
         if saved.is_file():
             shutil.copyfile(saved, jar)
         elif args.action == 'status':
             raise SystemExit('No saved session. Request a code first.')
-        if args.action == 'code':
+        recent_notice = (args.action == 'notify' and last_notice.exists()
+                         and time.time() - last_notice.stat().st_mtime < NOTICE_COOLDOWN_SECONDS)
+        if args.action in ('code', 'notify') and not recent_notice:
             prepared = json.loads(request('/api/sub/prepare-download', jar, detail, {'sid': args.sid}))
             if prepared.get('success') is not True:
                 raise SystemExit('SubHD could not prepare this download.')
@@ -50,7 +88,10 @@ def main():
         status = json.loads(request('/api/wechat-gate/status', jar, page))
         if status.get('verified') is True:
             message = 'Verified'
-        elif status.get('verified') is False and args.action == 'code':
+        elif status.get('verified') is False and args.action in ('code', 'notify'):
+            if recent_notice:
+                print('Notification recently attempted')
+                return
             result = json.loads(request('/api/wechat-gate/code', jar, page, {}))
             code = str(result.get('code', ''))
             if not re.fullmatch(r'[0-9]{6}', code):
@@ -64,11 +105,18 @@ def main():
             raise SystemExit('Could not save the SubHD cookie jar.')
         jar.chmod(0o600)
         jar.replace(saved)
+        if args.action == 'notify' and status.get('verified') is False:
+            # Record the attempt before sending to prevent duplicates after a timeout.
+            last_notice.touch()
+            notify(code)
+            message = 'Notification API accepted the code'
+        elif status.get('verified') is True:
+            last_notice.unlink(missing_ok=True)
         print(message)
 
 
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         raise SystemExit('SubHD session request failed (' + type(exc).__name__ + ')') from None

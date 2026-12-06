@@ -83,6 +83,14 @@ After it prints `Verified`, retry the download. The private Netscape cookie jar 
 `SUBHD_COOKIE_DIR` (default `/config/subhd-session`). Each download uses a temporary copy on
 `subhd.me`, including when search found the ID on a mirror. Archive hosts receive no session cookie.
 
+For a private notification relay, optionally set `SUBHD_NOTICE_URL` to the relay's
+`/api/open/official/send` endpoint and `SUBHD_NOTICE_KEY_FILE` to a private file
+containing its API key. Use this only with a relay where `name` is a notification
+title and delivery is to the operator. When SubHD requires verification, the
+notification body contains only the six-digit code. Send it to the official
+account yourself. Bazarr limits the relay to one attempt per five minutes for
+the shared session.
+
 SubHD may ask the viewer to send a number to its WeChat official account. An optional
 manual verification link in movie and episode search results opens a same-origin
 helper on wechat2tg. Serve the three `integrations/wechat2tg/subhd-verify.{html,js,css}`

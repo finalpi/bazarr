@@ -13,6 +13,7 @@ import random
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unicodedata
@@ -950,6 +951,14 @@ class SubhdProvider(Provider):
                     return content
             except SubhdVerificationRequired:
                 subtitle.download_failure_reason = 'verification_required'
+                notice_helper = '/usr/local/bin/subhd-session.py'
+                if (host in _SEARCH_MIRRORS and os.environ.get('SUBHD_NOTICE_URL')
+                        and os.environ.get('SUBHD_NOTICE_KEY_FILE') and os.path.isfile(notice_helper)):
+                    try:
+                        subprocess.run([sys.executable, notice_helper, 'notify', str(subtitle_id)],
+                                       check=True, timeout=95, capture_output=True)
+                    except (OSError, subprocess.SubprocessError):
+                        logger.warning('SubHD verification notification was not confirmed')
                 logging.warning('BAZARR SubHD download requires interactive verification: %s', json.dumps({
                     'provider': 'subhd', 'subtitle_id': _safe_subtitle_id(subtitle),
                     'stage': stage, 'reason': 'wechat_verification_required',
