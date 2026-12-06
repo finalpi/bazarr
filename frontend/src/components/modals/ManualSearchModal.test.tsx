@@ -107,6 +107,31 @@ function renderSearch(
 }
 
 describe("manual subtitle search", () => {
+  it("opens the optional SubHD verification helper for the selected result", async () => {
+    const user = userEvent.setup();
+    const helper = "https://bridge.example/subhd-verify.html#sid=example";
+    server.use(
+      http.get("/api/providers/movies", () =>
+        HttpResponse.json({
+          data: [
+            {
+              ...result,
+              provider: "subhd",
+              url: "https://subhd.me/a/example",
+              verification_url: helper,
+            },
+          ],
+        }),
+      ),
+    );
+    const { download } = renderSearch();
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(
+      await screen.findByRole("link", { name: "微信验证" }),
+    ).toHaveAttribute("href", helper);
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it.each([
     "timing_not_confirmed",
     "corrected_timing_not_confirmed",

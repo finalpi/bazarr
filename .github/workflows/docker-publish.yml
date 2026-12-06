@@ -81,6 +81,9 @@ jobs:
         working-directory: frontend
         run: npx vitest run src/components/modals/ManualSearchModal.test.tsx
 
+      - name: Verify manual WeChat helper without sending messages
+        run: node --test integrations/wechat2tg/subhd-verify.test.cjs
+
       - name: Build frontend
         working-directory: frontend
         run: npm run build

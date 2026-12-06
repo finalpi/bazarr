@@ -49,6 +49,7 @@ class ProviderMovies(Resource):
         'subtitle': fields.String(),
         'uploader': fields.String(),
         'url': fields.String(),
+        'verification_url': fields.String(),
     })
 
     @authenticate

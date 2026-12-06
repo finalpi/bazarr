@@ -369,10 +369,33 @@ function ManualSearchView<T extends SupportType>(props: Props<T>) {
         accessorKey: "provider",
         cell: ({
           row: {
-            original: { provider, url },
+            original: { provider, url, verification_url: verifyUrl },
           },
         }) => {
           const value = provider;
+
+          if (
+            provider === "subhd" &&
+            url &&
+            verifyUrl &&
+            /^https?:\/\//i.test(verifyUrl)
+          ) {
+            return (
+              <Stack gap={2}>
+                <Anchor href={url} target="_blank" rel="noopener noreferrer">
+                  {value}
+                </Anchor>
+                <Anchor
+                  href={verifyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  size="xs"
+                >
+                  微信验证
+                </Anchor>
+              </Stack>
+            );
+          }
 
           if (url) {
             return (

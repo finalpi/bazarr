@@ -170,6 +170,7 @@ def _manual_search_with_pool(path, profile_id, providers, sceneName, title, medi
                          provider=s.provider_name,
                          subtitle=subtitle_cache.store(s),
                          url=s.page_link,
+                         verification_url=getattr(s, 'manual_verification_url', None),
                          original_format=s.use_original_format,
                          matches=list(matches),
                          dont_matches=list(not_matched),

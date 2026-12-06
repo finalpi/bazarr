@@ -614,6 +614,20 @@ class SubhdSubtitle(Subtitle):
     def id(self):
         return self.subtitle_id
 
+    @property
+    def manual_verification_url(self):
+        helper = os.environ.get('SUBHD_WECHAT2TG_VERIFY_URL', '').strip()
+        if not helper or not re.fullmatch(r'[A-Za-z0-9]{1,40}', str(self.subtitle_id)):
+            return None
+        try:
+            url = urlparse(helper)
+            if (url.scheme not in ('http', 'https') or not url.hostname or url.username is not None
+                    or url.query or url.fragment):
+                return None
+        except ValueError:
+            return None
+        return helper + '#sid=' + str(self.subtitle_id)
+
     def get_matches(self, video):
         kind = 'episode' if isinstance(video, Episode) else 'movie'
         matches = guess_matches(video, guessit(self.release_info, {'type': kind}))

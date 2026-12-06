@@ -398,6 +398,7 @@ interface SearchResultType {
   subtitle: unknown;
   uploader?: string;
   url?: string;
+  verification_url?: string | null;
   original_format: PythonBoolean;
 }
 

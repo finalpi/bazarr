@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SubHD 微信验证</title>
+<link rel="stylesheet" href="./subhd-verify.css">
+<main>
+  <h1>SubHD 微信验证</h1>
+  <p>在 <a id="resource" href="https://subhd.me/" target="_blank" rel="noopener noreferrer">SubHD 字幕页</a> 点下载，保留显示验证数字的页面。</p>
+  <label for="code">页面上的数字</label>
+  <input id="code" type="text" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="输入验证数字">
+  <button id="send" type="button" disabled>发送给「火星研究社」</button>
+  <p role="status" id="status" aria-live="polite"></p>
+  <p id="login" hidden><a href="/manage">登录 wechat2tg</a> 后返回此页。</p>
+  <p>发送后回到刚才的 SubHD 下载页查看结果。下载好的字幕可以在 Bazarr 的 Upload 中导入。</p>
+</main>
+<script src="./subhd-verify.js"></script>
+</html>

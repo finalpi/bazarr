@@ -74,6 +74,17 @@ Detailed behavior and benchmark notes are available in [audio timing filter](doc
 
 ## Enhanced Docker image
 
+SubHD may ask the viewer to send a number to its WeChat official account. An optional
+manual verification link in movie and episode search results opens a same-origin
+helper on wechat2tg. Serve the three `integrations/wechat2tg/subhd-verify.{html,js,css}`
+assets in the wechat2tg WebUI static directory and set `SUBHD_WECHAT2TG_VERIFY_URL`
+on Bazarr to the full URL of that HTML page. The helper requires the logged-in
+wechat2tg WebUI and its `/api/open/official` routes. Enter the number from the
+official SubHD download page and click Send. The helper looks up the exact followed
+account and sends only the typed digits. Return to the same SubHD browser tab to
+download, then use Bazarr Upload. Browser verification does not authorize a
+separate Bazarr background download session.
+
 Every push to `master` publishes a multi-platform image for `linux/amd64` and `linux/arm64` to GitHub Container Registry:
 
 ```bash
