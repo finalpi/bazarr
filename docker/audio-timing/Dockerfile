@@ -3,6 +3,8 @@
 # docker build -f docker/audio-timing/Dockerfile -t ghcr.io/finalpi/bazarr:latest .
 FROM lscr.io/linuxserver/bazarr@sha256:e464484e7e6cff8ee189036c9ba96977ab054104ea18067ecf6171d0f3f3f8f2
 ARG REVISION=local
+ENV SUBHD_COOKIE_DIR=/config/subhd-session
+COPY docker/audio-timing/subhd-session.py /usr/local/bin/subhd-session.py
 LABEL org.opencontainers.image.source="https://github.com/finalpi/bazarr" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.description="Bazarr with subtitle timing validation, contextual translation, and styled ASS output"

@@ -225,6 +225,36 @@ def test_archive_downloader_performs_no_subtitle_selection(monkeypatch):
     selection.assert_not_called()
 
 
+def test_verified_session_is_copied_only_to_canonical_download_requests(monkeypatch, tmp_path):
+    monkeypatch.setenv('SUBHD_COOKIE_DIR', str(tmp_path))
+    seed = tmp_path / 'subhd.me.cookies.txt'
+    seed.write_text('test session')
+    target = subtitle()
+    target.page_link = 'https://subhd.cc/a/SeasonPack'
+    responses = iter(download_responses(b'subtitle payload'))
+    jars = []
+
+    def request(url, **kwargs):
+        if url == CDN_URL:
+            assert 'cookie_jar' not in kwargs
+        else:
+            assert url.startswith('https://subhd.me/')
+            jar = Path(kwargs['cookie_jar'])
+            if not jars:
+                assert jar != seed and jar.read_text() == 'test session'
+                jar.write_text('per-download state')
+            else:
+                assert jar == jars[0] and jar.read_text() == 'per-download state'
+            jars.append(jar)
+        return next(responses)
+
+    provider = SubhdProvider()
+    provider._request = request
+    assert provider.download_archive(target) == b'subtitle payload'
+    assert len(jars) == 3 and not jars[0].exists()
+    assert seed.read_text() == 'test session'
+
+
 def test_existing_single_download_reuses_the_archive_downloader(monkeypatch):
     content = srt(SIMPLIFIED)
     provider, target = SubhdProvider(), subtitle()

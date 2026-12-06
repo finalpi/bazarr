@@ -11,6 +11,7 @@ import os
 import copy
 import random
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -897,12 +898,23 @@ class SubhdProvider(Provider):
         subtitle.download_failure_reason = None
         parsed_page = urlparse(subtitle.page_link)
         host = '%s://%s' % (parsed_page.scheme, parsed_page.netloc)
+        # A persistent, manually verified session belongs to the canonical site.
+        # Mirror searches use the same subtitle IDs, never the canonical cookies.
+        seed = None
+        cookie_dir = os.environ.get('SUBHD_COOKIE_DIR')
+        if (cookie_dir and host in _SEARCH_MIRRORS and
+                re.fullmatch(r'[A-Za-z0-9]{1,40}', str(subtitle.subtitle_id))):
+            path = os.path.join(cookie_dir, 'subhd.me.cookies.txt')
+            if os.path.isfile(path) and not os.path.islink(path):
+                seed, host = path, _BASE_URL
         subtitle_id = subtitle.subtitle_id
         last_error_type, stage = None, 'prepare_download'
         for attempt in range(1, 4):
             try:
                 with tempfile.TemporaryDirectory(prefix='bazarr-subhd-') as directory:
                     jar = os.path.join(directory, 'cookies.txt')
+                    if seed is not None:
+                        shutil.copyfile(seed, jar)
                     headers = os.path.join(directory, 'headers.txt')
                     detail = host + '/a/' + subtitle_id
                     stage = 'prepare_download'

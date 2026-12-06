@@ -74,6 +74,15 @@ Detailed behavior and benchmark notes are available in [audio timing filter](doc
 
 ## Enhanced Docker image
 
+SubHD can reuse a manually verified session across downloads and container restarts.
+On the enhanced image, request a code with
+`docker exec -u abc bazarr python3 /usr/local/bin/subhd-session.py code SUBTITLE_ID`.
+Send the displayed digits to the official account named on the download page, then run
+`docker exec -u abc bazarr python3 /usr/local/bin/subhd-session.py status SUBTITLE_ID`.
+After it prints `Verified`, retry the download. The private Netscape cookie jar is stored under
+`SUBHD_COOKIE_DIR` (default `/config/subhd-session`). Each download uses a temporary copy on
+`subhd.me`, including when search found the ID on a mirror. Archive hosts receive no session cookie.
+
 SubHD may ask the viewer to send a number to its WeChat official account. An optional
 manual verification link in movie and episode search results opens a same-origin
 helper on wechat2tg. Serve the three `integrations/wechat2tg/subhd-verify.{html,js,css}`
