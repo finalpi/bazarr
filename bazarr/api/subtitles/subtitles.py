@@ -246,19 +246,22 @@ def postprocess_subtitles(subtitles_path, media_type, metadata, id):
         event_stream(type='episode', payload=id)
 
         if settings.general.use_plex and settings.plex.update_series_library:
-            plex_refresh_item(metadata.imdbId, is_movie=False, season=metadata.season,
-                              episode=metadata.episode)
+            plex_refresh_item(getattr(metadata, 'imdbId', None), is_movie=False,
+                              season=getattr(metadata, 'season', None),
+                              episode=getattr(metadata, 'episode', None))
         if settings.general.use_jellyfin and settings.jellyfin.update_series_library:
-            jellyfin_refresh_item(metadata.imdbId, is_movie=False, season=metadata.season,
-                                  episode=metadata.episode, tvdb_id=metadata.tvdbId)
+            jellyfin_refresh_item(getattr(metadata, 'imdbId', None), is_movie=False,
+                                  season=getattr(metadata, 'season', None),
+                                  episode=getattr(metadata, 'episode', None),
+                                  tvdb_id=getattr(metadata, 'tvdbId', None))
     else:
         store_subtitles_movie(id)
         event_stream(type='movie', payload=id)
 
         if settings.general.use_plex and settings.plex.update_movie_library:
-            plex_refresh_item(metadata.imdbId, is_movie=True)
+            plex_refresh_item(getattr(metadata, 'imdbId', None), is_movie=True)
         if settings.general.use_jellyfin and settings.jellyfin.update_movie_library:
-            jellyfin_refresh_item(metadata.imdbId, is_movie=True,
-                                  tmdb_id=metadata.tmdbId)
+            jellyfin_refresh_item(getattr(metadata, 'imdbId', None), is_movie=True,
+                                  tmdb_id=getattr(metadata, 'tmdbId', None))
 
     return '', 204

@@ -546,6 +546,39 @@ def test_isolated_single_cue_recovery_accepts_persistent_cue_guard_suspect(monke
     assert 'Return ONLY these requested indices: 191\n' in calls[1]
 
 
+def test_final_displacement_round_splits_multi_cue_group_to_single_cues(monkeypatch):
+    namespace = load_translation_namespace(translator_settings())
+    service = make_service(namespace, 'source.srt', 'translated.srt')
+    monkeypatch.setattr(namespace['time'], 'sleep', lambda _: None)
+    responses = iter([
+        '[317] 好的\n[318] 呜呜哇\n[319] 没错 很好',
+        '[318] 呜呜哇\n[319] 没错 很好',
+        '[318] 呜呜哇',
+        '[319] 没错 很好',
+    ])
+    calls = []
+
+    def post(*args, **kwargs):
+        calls.append(kwargs['json']['messages'][0]['content'])
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
+            'choices': [{'message': {'content': next(responses)}}]})
+
+    namespace['requests'] = SimpleNamespace(post=post, RequestException=Exception)
+    service._check_cue_alignment = lambda targets, context, translations: (
+        {idx for idx in (318, 319) if idx in translations})
+    targets = [
+        {'index': 317, 'content': 'Okay.'},
+        {'index': 318, 'content': 'Booo-woop!'},
+        {'index': 319, 'content': 'Fine, just fine.'},
+    ]
+    assert service._translate_batch(targets, targets, '') == {
+        317: '好的', 318: '呜呜哇', 319: '没错 很好'}
+    assert len(calls) == 4
+    assert 'Return ONLY these requested indices: 318, 319\n' in calls[1]
+    assert 'Return ONLY these requested indices: 318\n' in calls[2]
+    assert 'Return ONLY these requested indices: 319\n' in calls[3]
+
+
 def test_first_displacement_retry_keeps_a_small_group_in_one_request(monkeypatch):
     ns = load_translation_namespace(translator_settings())
     service = make_service(ns, 'source.srt', 'translated.srt')

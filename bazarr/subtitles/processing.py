@@ -222,12 +222,14 @@ def _queue_missing_chinese_translation(video_path, source_path=None, source_lang
             if media_type == 'series':
                 metadata = database.execute(
                     select(TableEpisodes.sonarrSeriesId, TableEpisodes.sonarrEpisodeId,
-                           TableShows.originalLanguage)
+                           TableEpisodes.season, TableEpisodes.episode, TableEpisodes.tvdbId,
+                           TableShows.imdbId, TableShows.originalLanguage)
                     .select_from(TableEpisodes).join(TableShows)
                     .where(TableEpisodes.path == path_mappings.path_replace_reverse(video_path))).first()
             else:
                 metadata = database.execute(
-                    select(TableMovies.radarrId, TableMovies.originalLanguage)
+                    select(TableMovies.radarrId, TableMovies.imdbId, TableMovies.tmdbId,
+                           TableMovies.originalLanguage)
                     .where(TableMovies.path == path_mappings.path_replace_reverse_movie(video_path))).first()
             if metadata is None:
                 return False
