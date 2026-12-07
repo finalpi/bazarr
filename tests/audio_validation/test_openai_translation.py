@@ -517,6 +517,35 @@ def test_right_ids_with_neighboring_meanings_retry_only_displaced_cues(monkeypat
     assert verification == [[18, 19, 20, 21], [19, 20]]
 
 
+def test_isolated_single_cue_recovery_accepts_persistent_cue_guard_suspect(monkeypatch):
+    namespace = load_translation_namespace(translator_settings())
+    service = make_service(namespace, 'source.srt', 'translated.srt')
+    monkeypatch.setattr(namespace['time'], 'sleep', lambda _: None)
+    responses = iter([
+        '[190] 这十字架真沉\n[191] 天哪 这实在太逊了\n[195] 哦 Peter 真逊',
+        '[191] 天哪 这实在太逊了',
+    ])
+    calls = []
+
+    def post(*args, **kwargs):
+        calls.append(kwargs['json']['messages'][0]['content'])
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
+            'choices': [{'message': {'content': next(responses)}}]})
+
+    namespace['requests'] = SimpleNamespace(post=post, RequestException=Exception)
+    service._check_cue_alignment = lambda targets, context, translations: (
+        {191} if 191 in translations else set())
+    targets = [
+        {'index': 190, 'content': 'This cross is seriously heavy'},
+        {'index': 191, 'content': 'Oh man, this is totally weak.'},
+        {'index': 195, 'content': 'Oh Peter, weak. Peter, lame.'},
+    ]
+    assert service._translate_batch(targets, targets, '') == {
+        190: '这十字架真沉', 191: '天哪 这实在太逊了', 195: '哦 Peter 真逊'}
+    assert len(calls) == 2
+    assert 'Return ONLY these requested indices: 191\n' in calls[1]
+
+
 def test_first_displacement_retry_keeps_a_small_group_in_one_request(monkeypatch):
     ns = load_translation_namespace(translator_settings())
     service = make_service(ns, 'source.srt', 'translated.srt')

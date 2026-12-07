@@ -413,6 +413,12 @@ class OpenAICompatibleTranslatorService:
         speaker_ids = invalid_ids - missing_ids
         displaced_ids = self._check_cue_alignment(
             targets, context, {index: text for index, text in result.items() if index not in invalid_ids})
+        if (displaced_ids and len(targets) == 1 and not invalid_ids and
+                getattr(self, '_allow_isolated_single_cue', False)):
+            logger.warning(
+                'Accepting isolated single-cue recovery translation despite cue-guard suspect %s',
+                sorted(displaced_ids))
+            displaced_ids = set()
         invalid_ids.update(displaced_ids)
         if invalid_ids:
             partial_result = {index: text for index, text in result.items() if index not in invalid_ids}
@@ -443,6 +449,7 @@ class OpenAICompatibleTranslatorService:
                     nearby = {item['index'] + distance for item in chunk for distance in range(-4, 5)}
                     request_context = [item for item in working_context if item['index'] in nearby]
                 try:
+                    self._allow_isolated_single_cue = attempt >= 1 and len(chunk) == 1
                     translated.update(self._request(chunk, request_context, description))
                 except TranslationConstraintError as exc:
                     error = exc
@@ -453,6 +460,8 @@ class OpenAICompatibleTranslatorService:
                     error = exc
                     logger.warning('Translation request failed in round %d/3: %s',
                                    attempt + 1, type(exc).__name__)
+                finally:
+                    self._allow_isolated_single_cue = False
                 for item in working_context:
                     if item['index'] in translated:
                         item['translation'] = translated[item['index']]
