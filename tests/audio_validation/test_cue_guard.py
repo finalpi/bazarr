@@ -62,5 +62,14 @@ def test_client_sends_only_neighboring_sources_and_checks_returned_ids(monkeypat
     monkeypatch.setattr(client.requests, 'Session', Session)
     sources = [{'index': i, 'content': line} for i, line in [(9, 'Nearby source'), (10, 'Translate this'),
                (11, 'Sound only'), (25, 'Do not send unrelated context')]]
+    sources[0]['content'] = 'Nearby<br/>source'
+    sources[1]['content'] = r'{\i1}Translate{\i0}\Nthis'
     assert client.find_displaced_cues('http://cue-guard:8088', sources, sources,
-                                      {10: '译文', 11: '__OMIT_HI_CUE__'}) == expected
+                                      {10: '<i>译文</i>', 11: '__OMIT_HI_CUE__'}) == expected
+    assert sources[1]['content'] == r'{\i1}Translate{\i0}\Nthis'
+
+
+def test_braveheart_latin_phrase_compared_as_spoken():
+    assert client._dialogue(r'Grant them {\i1}prima nocte.{\i0}') == 'Grant them prima nocte.'
+    assert client._dialogue(r'{\an8\i1}{\i0}') == ''
+    assert client._dialogue('A &amp; B {literal}') == 'A & B {literal}'
