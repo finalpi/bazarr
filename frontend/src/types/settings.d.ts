@@ -201,6 +201,7 @@ declare namespace Settings {
     openai_timeout: number;
     openai_bilingual: boolean;
     openai_styled_ass: boolean;
+    openai_cultural_notes: boolean;
     openai_ass_font_name: string;
     openai_ass_font_size: number;
     openai_ass_primary_color: string;

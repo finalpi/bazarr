@@ -102,6 +102,10 @@ const LLMSubtitleAppearance: FunctionComponent = () => {
         settingKey="settings-translator-openai_styled_ass"
       />
       <CollapseBox indent settingKey="settings-translator-openai_styled_ass">
+        <Check
+          label="Add top-of-screen cultural and wordplay notes (Chinese ASS)"
+          settingKey="settings-translator-openai_cultural_notes"
+        />
         <div className={styles.preview} aria-label="Subtitle style preview">
           <div className={styles.shade} />
           <div

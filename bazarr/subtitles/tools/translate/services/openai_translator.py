@@ -155,7 +155,25 @@ def _ass_style(prefix, default_font, default_color, margin):
     )
 
 
-def apply_ass_style(subtitles, bilingual=False):
+def _ass_note_style():
+    fontname = str(getattr(settings.translator, 'openai_ass_chinese_font_name', '')).strip() or 'Noto Sans CJK SC'
+    return pysubs2.SSAStyle(
+        fontname=fontname,
+        fontsize=30,
+        primarycolor=_ass_color('#F4FAFF', '#F4FAFF'),
+        outlinecolor=_ass_color('#000000', '#000000'),
+        backcolor=_ass_color('#000000', '#000000'),
+        bold=False,
+        outline=2,
+        shadow=0,
+        alignment=pysubs2.Alignment.TOP_CENTER,
+        marginl=90,
+        marginr=90,
+        marginv=56,
+    )
+
+
+def apply_ass_style(subtitles, bilingual=False, cultural_notes=None):
     subtitles.info['PlayResX'] = '1920'
     subtitles.info['PlayResY'] = '1080'
     subtitles.info['ScaledBorderAndShadow'] = 'yes'
@@ -169,22 +187,40 @@ def apply_ass_style(subtitles, bilingual=False):
     if not bilingual:
         for cue in subtitles:
             cue.style = 'Target'
-        return subtitles
-
-    events = []
-    for cue in subtitles:
-        original, separator, target_text = cue.text.partition(r'\N')
-        if not separator:
+    else:
+        events = []
+        for cue in subtitles:
+            original, separator, target_text = cue.text.partition(r'\N')
+            if not separator:
+                cue.style = 'Target'
+                events.append(cue)
+                continue
+            original_cue = cue.copy()
+            original_cue.text = original
+            original_cue.style = 'Original'
+            cue.text = target_text
             cue.style = 'Target'
-            events.append(cue)
-            continue
-        original_cue = cue.copy()
-        original_cue.text = original
-        original_cue.style = 'Original'
-        cue.text = target_text
-        cue.style = 'Target'
-        events.extend((original_cue, cue))
-    subtitles.events = events
+            events.extend((original_cue, cue))
+        subtitles.events = events
+
+    if cultural_notes:
+        subtitles.styles['Note'] = _ass_note_style()
+        sorted_notes = sorted(cultural_notes, key=lambda item: item[0])
+        for pos, (start, end, note_text) in enumerate(sorted_notes):
+            note_end = max(end, start + 3500)
+            if pos + 1 < len(sorted_notes):
+                next_start = sorted_notes[pos + 1][0]
+                if note_end > next_start - 100:
+                    note_end = next_start - 100 if next_start > start + 500 else max(end, start + 500)
+            if note_end <= start:
+                note_end = start + 500
+            subtitles.events.append(pysubs2.SSAEvent(
+                layer=5,
+                start=start,
+                end=note_end,
+                style='Note',
+                text=wrap_translation(note_text, width=64),
+            ))
     return subtitles
 
 
@@ -427,6 +463,164 @@ class OpenAICompatibleTranslatorService:
                 time.sleep(2 ** attempt)
         raise RuntimeError(f'OpenAI-compatible translation failed after 3 attempts: {error}') from error
 
+    CULTURAL_NOTE_WINDOW_SIZE = 80
+    CULTURAL_NOTE_MAX_PER_WINDOW = 5
+    CULTURAL_NOTE_STOP_EN = {
+        'the', 'and', 'for', 'with', 'this', 'that', 'from', 'your', 'you', 'are', 'was',
+        'not', 'all', 'but', 'have', 'has', 'one', 'out', 'his', 'her', 'its', 'they',
+        'them', 'who', 'what', 'when', 'where', 'why', 'how', 'can', 'will', 'just',
+        'dont', 'really', 'give', 'into', 'about', 'like', 'very', 'more', 'some',
+        'there', 'here', 'film', 'festival', 'movie', 'park', 'south', 'little', 'big',
+    }
+
+    @classmethod
+    def _note_en_stems(cls, text):
+        stems = set()
+        for word in re.findall(r"[A-Za-z][A-Za-z']{2,}", str(text or '').lower()):
+            word = word.strip("'")
+            if word.endswith("'s"):
+                word = word[:-2]
+            if len(word) > 4 and word.endswith('s') and not word.endswith(('ss', 'us')):
+                word = word[:-1]
+            if len(word) >= 3 and word not in cls.CULTURAL_NOTE_STOP_EN:
+                stems.add(word)
+        return stems
+
+    @staticmethod
+    def _clean_cultural_note(raw_note):
+        note = _plain(str(raw_note or ''))
+        note = re.sub(r'^[〔【\[（(]?\s*注\s*[〕】\]）):：]?\s*', '', note).strip()
+        note = note.rstrip('。.')
+        if not note or len(note) > 120:
+            return ''
+        return '〔注〕' + note
+
+    @staticmethod
+    def _parse_cultural_notes_response(content):
+        text = str(content or '').strip()
+        if text.startswith('```'):
+            text = re.sub(r'^```(?:json)?\s*|\s*```$', '', text, flags=re.I | re.S)
+        match = re.search(r'\[.*\]', text, flags=re.S)
+        if not match:
+            return []
+        try:
+            parsed = json.loads(match.group(0))
+        except (ValueError, TypeError):
+            return []
+        return parsed if isinstance(parsed, list) else []
+
+    def _build_cultural_notes_messages(self, window_pairs, description, already_terms):
+        chinese_variant = '繁體中文' if self.to_lang == 'zht' else '简体中文'
+        system_prompt = (
+            '你是一位资深影视字幕组校对兼注释编辑。你拿到一段已经翻译好的双语字幕，任务是'
+            '只挑出真正值得在屏幕顶部加小字注释的语言梗与文化典故，帮助观众秒懂原意。\n\n'
+            '【注释优先级（包含对白与 ♪ 歌词）】\n'
+            '1. 最高优先 — 语言双关与俚语梗：\n'
+            '   - 双关语 / 成人一语双关（看似正经的食物/物件名实则暗指身体部位或荤段子，直接点明兼指 A 与 B）\n'
+            '   - 谐音梗 / 押韵听岔梗 / 委婉粗口谐音（用无害词谐音脏话，或对话中因读音相近导致的听错梗）\n'
+            '   - 直译会丢失原意的地道俚语、习语、缩写梗\n'
+            '2. 次优先 — 剧情关键的文化恶搞与典故：\n'
+            '   - 明显致敬/恶搞的经典影视台词、现实品牌/机构/事件/地名讽刺（仅当理解该背景能直接看懂笑点时才注）\n\n'
+            '【绝对不要加注释的情况】\n'
+            '- 普通日常对话、直白粗口、角色普通口头禅/打招呼、单靠中文字幕就能看懂的笑话\n'
+            '- 单纯提到名人/演员名字时，不要写“著名演员，代表作《XXX》”这类百科简介（除非台词在调侃特定梗）\n'
+            '- 过于大众常识的词（如好莱坞、圣诞节、ICU）\n'
+            '- 同一个梗/同一个词根在本段或前文已注过：连续多句使用同一谐音词根时，只在首次出现那句写一条总注，后续变体与后文呼应绝不重复注\n\n'
+            '【防幻觉与质量铁律】\n'
+            '- 严禁脑补与年代穿越：只解释客观确凿的词义或典故；禁止引用晚于本片首播/上映年份的电影、剧集或流行梗；不确定宁可不注。\n'
+            '- 直白精炼：每条注释 12~30 个汉字，使用%s，一针见血点破双关两层意思或典故出处，不要带“注：”前缀。\n'
+            '- 克制密度：每 80 句通常只需 0~3 条高价值注释；没有硬梗直接返回空数组 []。\n'
+            '- 严格 JSON 输出：只输出 JSON 数组，每项含 index（整数）、term（取自原文的核心词组）、note（简明中文注释）。'
+        ) % chinese_variant
+        lines = '\n'.join(
+            '[%d] SRC: %s | ZH: %s' % (item['index'], item['original'], item['translation'])
+            for item in window_pairs
+        )
+        already_str = ', '.join(already_terms[-30:]) if already_terms else '(无)'
+        user_prompt = (
+            '影视信息：%s\n'
+            '前文已注释过的词条（本段如再出现请勿重复注释）：%s\n\n'
+            '请审阅以下 %d 条双语字幕，输出顶部注释 JSON 数组：\n\n%s'
+        ) % (description or '(none)', already_str, len(window_pairs), lines)
+        return [
+            {'role': 'system', 'content': system_prompt},
+            {'role': 'user', 'content': user_prompt},
+        ]
+
+    def _filter_cultural_notes(self, raw_items, window_pairs, seen_stems, already_terms):
+        by_index = {item['index']: pos for pos, item in enumerate(window_pairs)}
+        kept = []
+        used_indices = set()
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            index = item.get('index')
+            if isinstance(index, bool) or not isinstance(index, int):
+                continue
+            if index not in by_index or index in used_indices:
+                continue
+            term = _plain(str(item.get('term') or ''))
+            cleaned_note = self._clean_cultural_note(item.get('note'))
+            if not cleaned_note:
+                continue
+            pos = by_index[index]
+            term_stems = self._note_en_stems(term)
+            if term_stems:
+                ctx_slice = window_pairs[max(0, pos - 1):min(len(window_pairs), pos + 2)]
+                ctx_stems = self._note_en_stems(' '.join(entry['original'] for entry in ctx_slice))
+                if not (term_stems & ctx_stems):
+                    continue
+                if any(stem in seen_stems and len(stem) >= 4 for stem in term_stems):
+                    continue
+                seen_stems.update(term_stems)
+            elif term:
+                term_key = term.lower()
+                if term_key in seen_stems:
+                    continue
+                seen_stems.add(term_key)
+            if term:
+                already_terms.append(term)
+            used_indices.add(index)
+            entry = window_pairs[pos]
+            kept.append((entry['start'], entry['end'], cleaned_note))
+            if len(kept) >= self.CULTURAL_NOTE_MAX_PER_WINDOW:
+                break
+        return kept
+
+    def _request_cultural_notes(self, window_pairs, description, already_terms):
+        profile = get_active_openai_profile()
+        payload = {
+            'model': profile['model'],
+            'temperature': 0.1,
+            'max_tokens': 1024,
+            'messages': self._build_cultural_notes_messages(window_pairs, description, already_terms),
+        }
+        headers = {'Content-Type': 'application/json'}
+        api_key = profile['api_key']
+        if api_key:
+            headers['Authorization'] = 'Bearer ' + api_key
+        response = requests.post(self._endpoint(profile['base_url']), json=payload,
+                                 headers=headers, timeout=int(settings.translator.openai_timeout))
+        response.raise_for_status()
+        body = response.json()
+        content = body['choices'][0]['message']['content']
+        return self._parse_cultural_notes_response(content)
+
+    def _generate_cultural_notes(self, kept_pairs, description):
+        notes = []
+        seen_stems = set()
+        already_terms = []
+        window_size = self.CULTURAL_NOTE_WINDOW_SIZE
+        for start in range(0, len(kept_pairs), window_size):
+            window_pairs = kept_pairs[start:start + window_size]
+            try:
+                raw_items = self._request_cultural_notes(window_pairs, description, already_terms)
+                notes.extend(self._filter_cultural_notes(raw_items, window_pairs, seen_stems, already_terms))
+            except (requests.RequestException, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+                logger.warning('Cultural notes pass skipped for window %d-%d: %s',
+                               window_pairs[0]['index'], window_pairs[-1]['index'], type(exc).__name__)
+        return notes
+
     def translate(self, job_id):
         profile = get_active_openai_profile()
         subtitles = load_subtitles_with_encoding(self.source_srt_file)
@@ -453,10 +647,18 @@ class OpenAICompatibleTranslatorService:
                                            progress_message=self.source_srt_file)
         bilingual = bool(settings.translator.openai_bilingual)
         kept_events = []
+        kept_pairs = []
         for index, cue in enumerate(subtitles):
             if self.remove_hearing_impaired and translated[index] == OMIT_HI_CUE:
                 continue
             target_text = normalize_translation(translated[index], self.to_lang)
+            kept_pairs.append({
+                'index': index,
+                'start': cue.start,
+                'end': cue.end,
+                'original': originals[index],
+                'translation': _plain(target_text.replace('<br>', ' ')),
+            })
             if not _is_dual_speaker(originals[index]):
                 target_text = wrap_translation(target_text)
             cue.text = originals[index] + r'\N' + target_text if bilingual else target_text
@@ -465,8 +667,14 @@ class OpenAICompatibleTranslatorService:
         if not subtitles:
             raise ValueError('No dialogue remains after hearing-impaired cue removal')
         styled_ass = bool(settings.translator.openai_styled_ass)
+        cultural_notes = []
+        if (styled_ass and
+                bool(getattr(settings.translator, 'openai_cultural_notes', False)) and
+                self.to_lang in {'zho', 'zht'} and
+                str(self.from_lang).lower() not in {'zh', 'zho', 'zht'}):
+            cultural_notes = self._generate_cultural_notes(kept_pairs, description)
         if styled_ass:
-            apply_ass_style(subtitles, bilingual=bilingual)
+            apply_ass_style(subtitles, bilingual=bilingual, cultural_notes=cultural_notes)
             if settings.translator.translator_info:
                 first_start = subtitles[0].start
                 info_end = min(first_start, 5000)

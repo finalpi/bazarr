@@ -234,6 +234,7 @@ validators = [
     Validator('translator.openai_timeout', must_exist=True, default=300, is_type_of=int, gte=10, lte=1800),
     Validator('translator.openai_bilingual', must_exist=True, default=True, is_type_of=bool),
     Validator('translator.openai_styled_ass', must_exist=True, default=False, is_type_of=bool),
+    Validator('translator.openai_cultural_notes', must_exist=True, default=True, is_type_of=bool),
     Validator('translator.openai_ass_font_name', must_exist=True, default='Noto Sans CJK SC', is_type_of=str, cast=str),
     Validator('translator.openai_ass_font_size', must_exist=True, default=52, is_type_of=int, gte=12, lte=120),
     Validator('translator.openai_ass_primary_color', must_exist=True, default='#FFFFFF', is_type_of=str, cast=str),

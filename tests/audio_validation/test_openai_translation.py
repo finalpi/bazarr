@@ -23,7 +23,7 @@ def load_translation_namespace(settings):
     wanted = {'TranslationConstraintError', '_plain', 'normalize_translation', '_display_width', '_word_char',
               '_speaker_marker_count', '_is_dual_speaker',
               'load_subtitles_with_encoding', 'wrap_translation', '_ass_color', '_ass_style',
-              'apply_ass_style', '_extract_numbered', '_numbered',
+              '_ass_note_style', 'apply_ass_style', '_extract_numbered', '_numbered',
               'OpenAICompatibleTranslatorService'}
     nodes = [node for node in tree.body if getattr(node, 'name', None) in wanted]
     namespace = {
@@ -52,7 +52,7 @@ def translator_settings(**overrides):
     values = dict(openai_model='qwen-test', openai_batch_size=2, openai_context_lines=1,
                   openai_bilingual=True, openai_api_key='',
                   openai_base_url='http://host.docker.internal:11434/v1', openai_timeout=300,
-                  translator_info=False, openai_styled_ass=False,
+                  translator_info=False, openai_styled_ass=False, openai_cultural_notes=False,
                   openai_ass_font_name='Noto Sans CJK SC', openai_ass_font_size=52,
                   openai_ass_primary_color='#FFFFFF', openai_ass_outline_color='#000000',
                   openai_ass_bold=True, openai_ass_outline=3, openai_ass_shadow=1,
@@ -801,3 +801,121 @@ def test_local_simplified_to_traditional_conversion_preserves_srt(tmp_path, monk
     assert namespace['convert_simplified_file'](source_file, destination) == str(destination)
     assert destination.read_text(encoding='utf-8') == content.replace('简体字幕', '繁體字幕')
     assert not list(tmp_path.glob('*.tmp'))
+
+
+def test_styled_ass_cultural_notes_adds_top_note_style_dedups_and_clamps_timing(tmp_path):
+    settings = translator_settings(openai_styled_ass=True, openai_cultural_notes=True)
+    namespace = load_translation_namespace(settings)
+    source, destination = tmp_path / 'source.srt', tmp_path / 'episode.llm.zh.ass'
+    subtitles = pysubs2.SSAFile()
+    subtitles.append(pysubs2.SSAEvent(start=1000, end=2500, text="Well, Fudge 'Em!"))
+    subtitles.append(pysubs2.SSAEvent(start=2600, end=3800, text='Try Go Fudge Yourself.'))
+    subtitles.append(pysubs2.SSAEvent(start=3900, end=5200, text='What are we, the Goonies?'))
+    subtitles.save(source, format_='srt', encoding='utf-8')
+
+    captured_requests = []
+
+    class FakeResponse:
+        @staticmethod
+        def raise_for_status():
+            return None
+
+        @staticmethod
+        def json():
+            return {
+                'choices': [{
+                    'message': {
+                        'content': '```json\n' + json.dumps([
+                            {'index': 0, 'term': "Fudge 'Em", 'note': "注：谐音粗口 fuck 'em（去他的）。"},
+                            {'index': 1, 'term': 'Go Fudge Yourself', 'note': '谐音粗口 go fuck yourself'},
+                            {'index': 2, 'term': 'nonexistent', 'note': '不应通过落点校验'},
+                            {'index': 2, 'term': 'the Goonies', 'note': '〔注〕指1985年冒险电影《七宝奇谋》'},
+                        ], ensure_ascii=False) + '\n```'
+                    }
+                }]
+            }
+
+    def fake_post(url, **kwargs):
+        captured_requests.append((url, kwargs))
+        return FakeResponse()
+
+    namespace['requests'] = SimpleNamespace(post=fake_post, RequestException=Exception)
+    service = make_service(namespace, source, destination)
+    service._translate_batch = lambda targets, context, description: {
+        0: '那就去他的吧',
+        1: '尝尝滚蛋曲奇',
+        2: '我们算什么 七宝奇谋吗',
+    }
+
+    assert service.translate(job_id=1) == str(destination)
+    assert len(captured_requests) == 1
+    assert 'Criminal Minds season 1' in captured_requests[0][1]['json']['messages'][1]['content']
+
+    result = pysubs2.load(destination, encoding='utf-8')
+    assert 'Note' in result.styles
+    note_style = result.styles['Note']
+    assert note_style.alignment == pysubs2.Alignment.TOP_CENTER
+    assert note_style.fontsize == 30
+    assert note_style.primarycolor == pysubs2.Color(244, 250, 255)
+    assert note_style.marginv == 56
+
+    note_events = [cue for cue in result if cue.style == 'Note']
+    assert len(note_events) == 2
+    assert note_events[0].layer == 5
+    assert note_events[0].text == "〔注〕谐音粗口 fuck 'em（去他的）"
+    assert note_events[0].start == 1000
+    assert note_events[0].end == 3800  # clamped to next note start (3900) - 100ms
+    assert note_events[1].layer == 5
+    assert note_events[1].text == '〔注〕指1985年冒险电影《七宝奇谋》'
+    assert note_events[1].start == 3900
+    assert note_events[1].end == 7400  # extended to min 3500ms duration
+
+
+def test_cultural_notes_failures_degrade_gracefully_without_failing_translation(tmp_path):
+    settings = translator_settings(openai_styled_ass=True, openai_cultural_notes=True)
+    namespace = load_translation_namespace(settings)
+    source, destination = tmp_path / 'source.srt', tmp_path / 'episode.llm.zh.ass'
+    subtitles = pysubs2.SSAFile()
+    subtitles.append(pysubs2.SSAEvent(start=1000, end=2500, text='Hello there'))
+    subtitles.save(source, format_='srt', encoding='utf-8')
+
+    def failing_post(url, **kwargs):
+        raise RuntimeError('note endpoint down')
+
+    namespace['requests'] = SimpleNamespace(post=failing_post, RequestException=RuntimeError)
+    service = make_service(namespace, source, destination)
+    service._translate_batch = lambda targets, context, description: {0: '你好'}
+
+    assert service.translate(job_id=1) == str(destination)
+    result = pysubs2.load(destination, encoding='utf-8')
+    assert 'Note' not in result.styles
+    assert [(cue.style, cue.text) for cue in result] == [('Original', 'Hello there'), ('Target', '你好')]
+
+
+def test_cultural_notes_skipped_for_srt_or_disabled_or_non_chinese(tmp_path):
+    for overrides, to_lang in [
+        ({'openai_styled_ass': False, 'openai_cultural_notes': True}, 'zho'),
+        ({'openai_styled_ass': True, 'openai_cultural_notes': False}, 'zho'),
+        ({'openai_styled_ass': True, 'openai_cultural_notes': True}, 'fra'),
+    ]:
+        settings = translator_settings(**overrides)
+        namespace = load_translation_namespace(settings)
+        source = tmp_path / f'source_{to_lang}_{overrides["openai_styled_ass"]}.srt'
+        dest = tmp_path / f'dest_{to_lang}_{overrides["openai_styled_ass"]}.ass'
+        subtitles = pysubs2.SSAFile()
+        subtitles.append(pysubs2.SSAEvent(start=1000, end=2500, text='Hello'))
+        subtitles.save(source, format_='srt', encoding='utf-8')
+
+        called = []
+        namespace['requests'] = SimpleNamespace(
+            post=lambda *args, **kwargs: called.append(args),
+            RequestException=Exception,
+        )
+        service = namespace['OpenAICompatibleTranslatorService'](
+            source_srt_file=str(source), dest_srt_file=str(dest), to_lang=to_lang,
+            media_type='episode', sonarr_series_id=1, sonarr_episode_id=22, radarr_id=None,
+            forced=False, hi=False, video_path='video.mp4', from_lang='en', orig_to_lang=to_lang)
+        service._translate_batch = lambda targets, context, description: {0: '译文'}
+        service.translate(job_id=1)
+        assert called == []
+
