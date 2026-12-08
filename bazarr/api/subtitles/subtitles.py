@@ -184,9 +184,11 @@ class Subtitles(Resource):
                                       radarr_id=id if media_type == "movie" else None)
 
             if subtitles:
+                embedded_codec = None
                 for subtitle in subtitles:
                     if embedded_track_id is not None and subtitle['embedded_track_id'] == embedded_track_id:
                         from_language = subtitle['code2']
+                        embedded_codec = subtitle.get('format') or subtitle.get('codec')
                         break
                     if embedded_track_id is None and subtitle['path'] == subtitles_path:
                         from_language = subtitle['code2']
@@ -205,7 +207,7 @@ class Subtitles(Resource):
                         subtitles_path = extract_embedded_subtitle(
                             video_path, embedded_track_id,
                             os.path.join(app_args.config_dir, 'cache', 'embedded-translation'),
-                            get_binary, language=from_language)
+                            get_binary, language=from_language, codec=embedded_codec)
                     except Exception:
                         logging.exception('Unable to extract embedded subtitle track %s', embedded_track_id)
                         return 'Unable to extract embedded subtitle track', 409

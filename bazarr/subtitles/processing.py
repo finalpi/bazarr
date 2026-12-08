@@ -286,7 +286,8 @@ def _queue_missing_chinese_translation(video_path, source_path=None, source_lang
                     source_path = extract_embedded_subtitle(
                         video_path, embedded[0]['embedded_track_id'],
                         os.path.join(args.config_dir, 'cache', 'embedded-translation'), get_binary,
-                        language=language)
+                        language=language,
+                        codec=embedded[0].get('format') or embedded[0].get('codec'))
                     source_language = language
                 except Exception:
                     logging.exception('BAZARR unable to extract preferred embedded %s subtitles', language)

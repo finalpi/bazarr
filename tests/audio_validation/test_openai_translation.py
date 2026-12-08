@@ -841,6 +841,74 @@ def test_embedded_subtitle_extraction_uses_selected_track_and_cache(tmp_path, mo
     assert commands[0][commands[0].index('-map') + 1] == '0:4'
 
 
+def test_embedded_ass_extraction_filters_karaoke_vectors_and_animated_signs(tmp_path, monkeypatch):
+    source = ROOT / 'bazarr/subtitles/embedded_translation.py'
+    spec = importlib.util.spec_from_file_location('embedded_translation_ass_test', source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    video = tmp_path / 'anime.mkv'
+    video.write_bytes(b'video')
+    commands = []
+
+    ass_file = pysubs2.SSAFile()
+    # 25 frame-by-frame animated sign frames with custom style name
+    for frame in range(25):
+        ass_file.append(pysubs2.SSAEvent(
+            start=1000 + frame * 42, end=1042 + frame * 42, style='devilsword',
+            text=r'{\pos(320,120)}Devil Sword'))
+    # OP karaoke + vector drawing + Signs styles
+    for frame in range(5):
+        ass_file.append(pysubs2.SSAEvent(
+            start=2000 + frame * 50, end=2050 + frame * 50, style='OP-Rom', text=r'{\an8}ko'))
+    ass_file.append(pysubs2.SSAEvent(
+        start=3000, end=4000, style='Dagashi EDRO', text=r'{\p1}m 0 0 l 1.5 0 1.5 150 0 150'))
+    ass_file.append(pysubs2.SSAEvent(
+        start=4000, end=5000, style='Signs', text=r'{\an5}{\b1}Shikada Sweet Shop{\b0}'))
+    # Actual dialogue cues (including consecutive duplicate that should merge)
+    for idx in range(12):
+        ass_file.append(pysubs2.SSAEvent(
+            start=10000 + idx * 2000, end=11500 + idx * 2000, style='Default',
+            text=r'{\i1}Dialogue line %d{\i0}' % idx))
+    ass_file.append(pysubs2.SSAEvent(start=40000, end=40500, style='Default-Alt', text='Repeated'))
+    ass_file.append(pysubs2.SSAEvent(start=40550, end=41200, style='Default-Alt', text='Repeated'))
+
+    def run(command, **kwargs):
+        commands.append(command)
+        ass_file.save(command[-1], format_='ass', encoding='utf-8')
+
+    monkeypatch.setattr(module.subprocess, 'run', run)
+    extracted = module.extract_embedded_subtitle(
+        video, 3, tmp_path / 'cache', lambda name: name, language='en', codec='ass')
+    assert len(commands) == 1
+    assert commands[0][commands[0].index('-f') + 1] == 'ass'
+    cleaned = pysubs2.load(extracted, encoding='utf-8')
+    texts = [cue.text for cue in cleaned]
+    assert len(texts) == 13
+    assert texts[0] == 'Dialogue line 0'
+    assert texts[-1] == 'Repeated'
+    assert cleaned[-1].start == 40000 and cleaned[-1].end == 41200
+    assert not any('Devil Sword' in t or 'Shikada' in t or 'm 0 0' in t or t == 'ko' for t in texts)
+
+
+def test_extract_numbered_recovers_partial_valid_lines_on_duplicate_and_bare_numbers():
+    ns = load_translation_namespace(translator_settings())
+    parse = ns['_extract_numbered']
+    # Keeps non-duplicate requested lines when allow_partial=True
+    assert parse('[20] 第一句\n[21] 重复A\n[21] 重复B\n[22] 第三句',
+                 [20, 21, 22], allow_partial=True) == {20: '第一句', 22: '第三句'}
+    # Accepts bare space-separated numbers when model drops brackets
+    assert parse('200 第一句\n201 第二句', [200, 201], allow_partial=True) == {
+        200: '第一句', 201: '第二句'}
+    # Single-cue retry joins duplicated lines for the sole target instead of failing
+    service = make_service(ns, 'source.srt', 'translated.srt')
+    ns['requests'] = SimpleNamespace(post=lambda *a, **k: SimpleNamespace(
+        raise_for_status=lambda: None,
+        json=lambda: {'choices': [{'finish_reason': 'stop', 'message': {
+            'content': '[21] 第一半\n[21] 第二半'}}]}))
+    assert service._request([{'index': 21, 'content': 'Split line'}],
+                            [{'index': 21, 'content': 'Split line'}], '') == {21: '第一半 第二半'}
+
+
 def test_local_simplified_to_traditional_conversion_preserves_srt(tmp_path, monkeypatch):
     source = ROOT / 'bazarr/subtitles/tools/translate/traditional.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))

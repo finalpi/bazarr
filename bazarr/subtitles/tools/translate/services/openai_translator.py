@@ -231,16 +231,44 @@ def _extract_numbered(content, target_ids, allow_partial=False, context_ids=()):
     requested = set(target_ids)
     items = []
     seen = set()
-    for line in content.splitlines():
+    duplicates = set()
+    lines = content.splitlines()
+    for line in lines:
         match = re.match(r'^\s*(?:\[(\d+)]|(\d+)[.)、])\s*(.+?)\s*$', line)
         if not match:
             continue
         index = int(match.group(1) or match.group(2))
         translation = match.group(3).strip()
-        if index in seen or not translation:
+        if not translation:
             raise ValueError('Model returned invalid or duplicate subtitle indices')
+        if index in seen:
+            duplicates.add(index)
+            continue
         seen.add(index)
         items.append((index, translation))
+    if not items:
+        for line in lines:
+            match = re.match(r'^\s*(\d+)\s+(.+?)\s*$', line)
+            if not match:
+                continue
+            index = int(match.group(1))
+            translation = match.group(2).strip()
+            if index not in requested or not translation:
+                continue
+            if index in seen:
+                duplicates.add(index)
+                continue
+            seen.add(index)
+            items.append((index, translation))
+    if duplicates:
+        allowed_extras = set(context_ids) - requested
+        valid_unique = {
+            index: text for index, text in items
+            if index in requested and index not in duplicates
+        }
+        if allow_partial and valid_unique and (seen - requested) <= allowed_extras:
+            return valid_unique
+        raise ValueError('Model returned invalid or duplicate subtitle indices')
     indices = [item[0] for item in items]
     if set(indices) == requested and len(indices) == len(target_ids):
         return dict(items)
@@ -395,8 +423,22 @@ class OpenAICompatibleTranslatorService:
         response.raise_for_status()
         body = response.json()
         choice = body['choices'][0]
-        result = _extract_numbered(choice['message']['content'], target_ids, allow_partial=True,
-                                   context_ids=[item['index'] for item in surrounding])
+        raw_content = choice['message']['content']
+        try:
+            result = _extract_numbered(raw_content, target_ids, allow_partial=True,
+                                       context_ids=[item['index'] for item in surrounding])
+        except ValueError:
+            if len(target_ids) != 1:
+                raise
+            only_id = target_ids[0]
+            parts = []
+            for line in str(raw_content or '').splitlines():
+                match = re.match(r'^\s*(?:\[%d]|%d[.)、\s])\s*(.+?)\s*$' % (only_id, only_id), line)
+                if match and match.group(1).strip():
+                    parts.append(match.group(1).strip())
+            if not parts:
+                raise
+            result = {only_id: ' '.join(parts)}
         missing_ids = target_set - set(result)
         invalid_ids = set(missing_ids)
         for target in targets:
