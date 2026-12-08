@@ -225,6 +225,14 @@ declare namespace Settings {
     openai_ass_original_outline: number;
     openai_ass_original_shadow: number;
     openai_ass_bilingual_margin_v: number;
+    openai_ass_note_font_name: string;
+    openai_ass_note_font_size: number;
+    openai_ass_note_primary_color: string;
+    openai_ass_note_outline_color: string;
+    openai_ass_note_bold: boolean;
+    openai_ass_note_outline: number;
+    openai_ass_note_shadow: number;
+    openai_ass_note_margin_v: number;
     openai_active_profile: string;
     openai_profile_1_name: string;
     openai_profile_1_base_url: string;

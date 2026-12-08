@@ -156,20 +156,31 @@ def _ass_style(prefix, default_font, default_color, margin):
 
 
 def _ass_note_style():
-    fontname = str(getattr(settings.translator, 'openai_ass_chinese_font_name', '')).strip() or 'Noto Sans CJK SC'
+    fallback_font = (
+        str(getattr(settings.translator, 'openai_ass_chinese_font_name', '')).strip()
+        or 'Noto Sans CJK SC'
+    )
+    fontname = str(getattr(settings.translator, 'openai_ass_note_font_name', '')).strip() or fallback_font
+    fontsize = int(getattr(settings.translator, 'openai_ass_note_font_size', 46))
+    primary = getattr(settings.translator, 'openai_ass_note_primary_color', '#E6F4FF')
+    outline_color = getattr(settings.translator, 'openai_ass_note_outline_color', '#000000')
+    bold = bool(getattr(settings.translator, 'openai_ass_note_bold', True))
+    outline = int(getattr(settings.translator, 'openai_ass_note_outline', 3))
+    shadow = int(getattr(settings.translator, 'openai_ass_note_shadow', 2))
+    margin_v = int(getattr(settings.translator, 'openai_ass_note_margin_v', 30))
     return pysubs2.SSAStyle(
         fontname=fontname,
-        fontsize=30,
-        primarycolor=_ass_color('#F4FAFF', '#F4FAFF'),
-        outlinecolor=_ass_color('#000000', '#000000'),
-        backcolor=_ass_color('#000000', '#000000'),
-        bold=False,
-        outline=2,
-        shadow=0,
+        fontsize=fontsize,
+        primarycolor=_ass_color(primary, '#E6F4FF'),
+        outlinecolor=_ass_color(outline_color, '#000000'),
+        backcolor=_ass_color(outline_color, '#000000'),
+        bold=bold,
+        outline=outline,
+        shadow=shadow,
         alignment=pysubs2.Alignment.TOP_CENTER,
-        marginl=90,
-        marginr=90,
-        marginv=56,
+        marginl=60,
+        marginr=60,
+        marginv=margin_v,
     )
 
 
@@ -204,7 +215,9 @@ def apply_ass_style(subtitles, bilingual=False, cultural_notes=None):
         subtitles.events = events
 
     if cultural_notes:
-        subtitles.styles['Note'] = _ass_note_style()
+        note_style = _ass_note_style()
+        subtitles.styles['Note'] = note_style
+        note_wrap_width = max(36, min(64, int(1380 // max(18, note_style.fontsize)) * 2))
         sorted_notes = sorted(cultural_notes, key=lambda item: item[0])
         for pos, (start, end, note_text) in enumerate(sorted_notes):
             note_end = max(end, start + 3500)
@@ -219,7 +232,7 @@ def apply_ass_style(subtitles, bilingual=False, cultural_notes=None):
                 start=start,
                 end=note_end,
                 style='Note',
-                text=wrap_translation(note_text, width=64),
+                text=wrap_translation(note_text, width=note_wrap_width),
             ))
     return subtitles
 

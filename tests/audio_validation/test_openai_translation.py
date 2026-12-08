@@ -985,9 +985,12 @@ def test_styled_ass_cultural_notes_adds_top_note_style_dedups_and_clamps_timing(
     assert 'Note' in result.styles
     note_style = result.styles['Note']
     assert note_style.alignment == pysubs2.Alignment.TOP_CENTER
-    assert note_style.fontsize == 30
-    assert note_style.primarycolor == pysubs2.Color(244, 250, 255)
-    assert note_style.marginv == 56
+    assert note_style.fontsize == 46
+    assert note_style.primarycolor == pysubs2.Color(230, 244, 255)
+    assert note_style.bold is True
+    assert note_style.outline == 3
+    assert note_style.shadow == 2
+    assert note_style.marginv == 30
 
     note_events = [cue for cue in result if cue.style == 'Note']
     assert len(note_events) == 2

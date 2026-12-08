@@ -71,6 +71,33 @@ const LLMSubtitleAppearance: FunctionComponent = () => {
   const margin = useSettingValue<number>(
     "settings-translator-openai_ass_bilingual_margin_v",
   );
+  const culturalNotes = useSettingValue<boolean>(
+    "settings-translator-openai_cultural_notes",
+  );
+  const noteFontName = useSettingValue<string>(
+    "settings-translator-openai_ass_note_font_name",
+  );
+  const noteFontSize = useSettingValue<number>(
+    "settings-translator-openai_ass_note_font_size",
+  );
+  const noteColor = useSettingValue<string>(
+    "settings-translator-openai_ass_note_primary_color",
+  );
+  const noteOutlineColor = useSettingValue<string>(
+    "settings-translator-openai_ass_note_outline_color",
+  );
+  const noteBold = useSettingValue<boolean>(
+    "settings-translator-openai_ass_note_bold",
+  );
+  const noteOutline = useSettingValue<number>(
+    "settings-translator-openai_ass_note_outline",
+  );
+  const noteShadow = useSettingValue<number>(
+    "settings-translator-openai_ass_note_shadow",
+  );
+  const noteMargin = useSettingValue<number>(
+    "settings-translator-openai_ass_note_margin_v",
+  );
 
   const previewTextStyle = (
     fontSize: number | null | undefined,
@@ -108,6 +135,30 @@ const LLMSubtitleAppearance: FunctionComponent = () => {
         />
         <div className={styles.preview} aria-label="Subtitle style preview">
           <div className={styles.shade} />
+          {culturalNotes !== false && (
+            <div
+              className={styles.topNote}
+              style={{
+                top: `${Math.max(3, Math.min(20, (noteMargin ?? 30) / 8))}%`,
+              }}
+            >
+              <span
+                style={previewTextStyle(
+                  noteFontSize,
+                  noteFontName || chineseFontName,
+                  noteColor,
+                  noteOutlineColor,
+                  noteBold ?? true,
+                  noteOutline ?? 3,
+                  noteShadow ?? 2,
+                  46,
+                  "#E6F4FF",
+                )}
+              >
+                〔注〕“break a leg”为英语俚语，字面断腿，实指祝演出成功
+              </span>
+            </div>
+          )}
           <div
             className={styles.caption}
             style={{
@@ -232,6 +283,54 @@ const LLMSubtitleAppearance: FunctionComponent = () => {
           min={0}
           max={300}
         />
+
+        <CollapseBox indent settingKey="settings-translator-openai_cultural_notes">
+          <Title order={4}>Cultural note</Title>
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            <Text
+              label="Font family"
+              settingKey="settings-translator-openai_ass_note_font_name"
+            />
+            <Number
+              label="Font size"
+              settingKey="settings-translator-openai_ass_note_font_size"
+              min={16}
+              max={100}
+            />
+            <ColorSetting
+              label="Text color"
+              settingKey="settings-translator-openai_ass_note_primary_color"
+              fallback="#E6F4FF"
+            />
+            <ColorSetting
+              label="Outline color"
+              settingKey="settings-translator-openai_ass_note_outline_color"
+              fallback="#000000"
+            />
+            <Number
+              label="Outline width"
+              settingKey="settings-translator-openai_ass_note_outline"
+              min={0}
+              max={10}
+            />
+            <Number
+              label="Shadow depth"
+              settingKey="settings-translator-openai_ass_note_shadow"
+              min={0}
+              max={10}
+            />
+            <Number
+              label="Top margin"
+              settingKey="settings-translator-openai_ass_note_margin_v"
+              min={0}
+              max={300}
+            />
+            <Check
+              label="Bold text"
+              settingKey="settings-translator-openai_ass_note_bold"
+            />
+          </SimpleGrid>
+        </CollapseBox>
       </CollapseBox>
     </Stack>
   );
