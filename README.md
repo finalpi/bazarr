@@ -2,128 +2,126 @@
   <img src="frontend/public/images/logo128.png" alt="Bazarr logo" width="96">
 </p>
 
-<h1 align="center">Bazarr</h1>
+<h1 align="center">Bazarr (Enhanced Fork)</h1>
 
 <p align="center">
-  A companion application to Sonarr and Radarr that manages and downloads subtitles based on your requirements.
+  An enhanced fork of <a href="https://github.com/morpheus65535/bazarr">Bazarr</a> built for mixed-language TV, movie, and anime libraries — featuring offline speech/PGS timing validation, context-aware LLM translation with fansub-style top cultural notes, anime ASS cleanup, Chinese provider discovery, batch season uploads, and Jellyfin refresh.
 </p>
 
 <p align="center">
-  <a href="https://github.com/morpheus65535/bazarr/issues">
-    <img src="https://img.shields.io/github/issues/morpheus65535/bazarr.svg?style=flat-square" alt="GitHub issues"></a>
-  <a href="https://github.com/morpheus65535/bazarr/stargazers">
-    <img src="https://img.shields.io/github/stars/morpheus65535/bazarr.svg?style=flat-square" alt="GitHub stars"></a>
-  <a href="https://hub.docker.com/r/linuxserver/bazarr/">
-    <img src="https://img.shields.io/docker/pulls/linuxserver/bazarr.svg?style=flat-square" alt="Docker pulls - linuxserver"></a>
-  <a href="https://hub.docker.com/r/hotio/bazarr/">
-    <img src="https://img.shields.io/docker/pulls/hotio/bazarr.svg?style=flat-square" alt="Docker pulls - hotio"></a>
   <a href="https://github.com/finalpi/bazarr/actions/workflows/docker-publish.yml">
     <img src="https://github.com/finalpi/bazarr/actions/workflows/docker-publish.yml/badge.svg?branch=master" alt="Enhanced Docker image build"></a>
-  <a href="https://discord.gg/MH2e2eb">
-    <img src="https://img.shields.io/badge/discord-chat-MH2e2eb.svg?style=flat-square" alt="Discord"></a>
+  <a href="https://github.com/finalpi/bazarr/pkgs/container/bazarr">
+    <img src="https://img.shields.io/badge/ghcr.io-finalpi%2Fbazarr-blue?style=flat-square&logo=docker" alt="GHCR image"></a>
+  <a href="https://github.com/morpheus65535/bazarr">
+    <img src="https://img.shields.io/badge/upstream-morpheus65535%2Fbazarr-lightgrey?style=flat-square" alt="Upstream Bazarr"></a>
+  <a href="https://www.gnu.org/licenses/gpl-3.0">
+    <img src="https://img.shields.io/badge/license-GPLv3-green?style=flat-square" alt="License GPLv3"></a>
 </p>
 
-## About
+---
 
-Bazarr is a companion application to Sonarr and Radarr. It manages and downloads subtitles based on your requirements. You define your preferences by TV show or movie, and Bazarr takes care of everything for you.
+## What's Different from Upstream Bazarr
 
-Bazarr does not scan your disk to detect series and movies. It only manages the series and movies that are indexed in Sonarr and Radarr.
+This fork retains full upstream Sonarr/Radarr integration, language profiles, provider management, and UI, while extending the subtitle pipeline with end-to-end automation for real-world Chinese, English, and Japanese media libraries:
 
-## Enhanced subtitle workflow in this fork
+| Capability | Upstream Bazarr | This Fork (`finalpi/bazarr`) |
+| --- | --- | --- |
+| **Subtitle Timing Validation** | Saves downloaded subtitles directly; optional sync without speech verification | Offline pre-save & post-alignment validation against embedded text tracks, **5.1 center-channel (`FC`) speech VAD**, and **embedded PGS bitmap timing**; rejects unconfirmed mismatches |
+| **LLM Subtitle Translation** | Basic third-party translators | Context-aware **OpenAI-compatible / Ollama** translator with 3 switchable API profiles, bilingual styled ASS, `.llm.<lang>` low-priority fallback, and local **OpenCC** Simplified → Traditional conversion |
+| **Top-of-Screen Cultural Notes** | Not supported | Optional post-translation fansub note pass (`Style: Note`, top-center ASS) for puns, slang, double entendres & cultural references, with release-year grounding and cross-episode deduplication |
+| **Embedded Anime ASS Cleanup** | Raw `ffmpeg` extraction | Detects embedded `ASS/SSA` streams and strips karaoke syllables, vector drawings (`\p1+`), and frame-by-frame animated signs (`\pos`/`\move`) before LLM translation |
+| **Offline Semantic Cue-Guard** | Not supported | Optional local ONNX sidecar (`bazarr-cue-guard`) detects shifted/displaced EN→ZH translations with zero extra LLM cost, plus isolated single-cue recovery |
+| **Chinese Subtitle Discovery** | Assrt / Zimuku | Adds **SubHD** (with manual WeChat session reuse & optional `wechat2tg` helper), optional **R3Sub**, smart ZIP/RAR/7z season pack selection, local-sibling reuse, and validated two-stage movie fallback |
+| **Manual Search & Season Upload** | Single-file upload; requires profile | Per-search provider & custom keyword selector; drag-and-drop **whole-season upload** without requiring a language profile (auto-detects SC/CHS/TC/CHT/JA/KO/EN & `[01]` episode numbers) |
+| **Media Server Refresh** | Plex only / basic | Built-in **Jellyfin** refresh after download, upload, sync, deletion, and translation (with serialized refresh on batch uploads) |
+| **Docker Image** | Upstream LinuxServer / Hotio | Automated multi-platform **`linux/amd64` + `linux/arm64`** GHCR images (`bazarr` + `bazarr-cue-guard`) gated on regression tests |
 
-This is a fork of [upstream Bazarr](https://github.com/morpheus65535/bazarr).
-It retains upstream Sonarr/Radarr integration, language profiles, subtitle management,
-and the standard provider and translation interfaces. The changes in this fork are
-focused on speech-timing validation, embedded-track and manual translation,
-Chinese subtitle discovery, season uploads, Jellyfin refresh, and a published
-multi-platform Docker image. The list below describes the added or modified behavior;
-it is not a list of upstream Bazarr features.
+---
 
-The `master` branch and its Docker image extend Bazarr with a subtitle workflow designed for mixed-language TV and anime libraries:
+## Key New Features & Enhancements
 
-- Validate downloaded subtitles against speech timing before saving them. A failed subtitle is aligned first and then validated again; it is rejected when the aligned result still does not match.
-- Prefer a matching embedded subtitle track as the synchronization reference, with audio timing available as the fallback.
-- Timing verification now checks the complete eligible embedded English SRT track in bounded cached windows, even when the waveform score passes. Every dialogue-bearing two-minute region must have matching content; mismatched or incomplete reference evidence cannot be overridden by a good global audio score. Waveform-only validation requires support from every informative sample.
-- Full-dialogue alignment supports measured speed changes and piecewise offsets across identifiable subtitle-free edit gaps. Alternating matched cues are withheld from fitting and checked locally, then the serialized result is checked again. Already aligned subtitles remain unchanged. Uncertain cuts, insufficient regional coverage and verification timeouts are reported as unconfirmed and leave existing subtitles intact.
-- This automatic path is offline and makes no LLM calls. Cross-language semantic matching, PGS OCR and arbitrary external reference selection are not automatically enabled; those cases may still require manual review. The previous one-off season-repair scripts are not used as an automatic acceptance rule.
-- Extract embedded text subtitle tracks for translation. The work's original-language track is preferred, followed by English.
-- Download the original-language subtitle when no usable embedded or external source exists. Sonarr/Radarr `originalLanguage` metadata is used, so Japanese works request and retain `ja` subtitles.
-- Translate with Ollama or any OpenAI-compatible API using neighboring cues for context, bilingual output, and low-priority `.llm.<language>` filenames. Manual translation offers the languages enabled in Bazarr's language settings. All targets use the same display-width line wrapping and ASS layout; Chinese targets retain the punctuation cleanup described below.
-- Save three additional OpenAI-compatible API profiles and switch the active endpoint, API key, and model together from **Settings > Subtitles > Translating**. The original fields remain available as the Default profile.
-- Label external subtitles without a language suffix as Unknown instead of guessing from mixed-language content. Automatic LLM translation ignores Unknown files and prefers an embedded original-language or English subtitle track. Legacy subtitle encodings such as GB18030 are detected when a marked source is translated manually.
-- Allow manual translation directly from a displayed embedded text subtitle track. Bazarr extracts the selected stream to its cache before translation; other external-subtitle tools remain disabled for embedded tracks.
-- Manual translation can optionally omit hearing-impaired cues. The option is off by default: obvious sound and music-playing descriptions are removed from a disposable source copy, while sung lyrics are kept for translation. The OpenAI-compatible model is instructed to omit only cues without speech or lyrics. The original source and automatic translation remain unchanged; the translated subtitle is saved without an HI tag.
-- Label subtitle badges by source where needed: `MISSING` for unmet language requirements, `LLM` for generated fallback subtitles, and `EMBEDDED` for video subtitle tracks.
-- For Simplified and Traditional Chinese, replace commas and periods with spaces (preserving decimals and abbreviations) and omit utterance-ending question marks and exclamation marks; keep internal punctuation, quotes, and ellipses. Other target languages keep their own punctuation. All targets wrap at natural boundaries using the same 48-column display width (wide characters count as two). Two speakers in one cue keep separate ASCII `-` markers on the same line. The default 1080p bilingual style retains a larger translated line above the smaller original line.
-- Prompt the model to retain recognizable Latin spelling for actual personal names in English source subtitles, while translating descriptive role labels and occupations (for example, `Blue-Haired Lawyer` becomes `蓝发律师`). Other sources use consistent established target-language names. This is a translation preference rather than a rejecting name validator.
-- Series subtitle upload works without assigning a language profile first. Multiple files can be dropped anywhere on the series page using a browser-independent document drop handler, including Firefox on Windows. The form detects common filename markers such as `SC`/`CHS`, `TC`/`CHT`, and inspects UTF-8 subtitle text for simplified Chinese, traditional Chinese, Japanese, Korean, or English. It also maps unambiguous `[01]`-style episode numbers and lets every detected language or episode be corrected before upload. Without a profile, manually uploaded ASS/SRT files keep their original format while being renamed to Bazarr's standard media-language filename.
-- Chinese subtitle discovery adds SubHD and optional R3Sub providers. SubHD uses the current temporary-cookie download flow with trusted-host validation, mirror search, jittered rate limiting, bounded retries, and a direct-first `SUBHD_PROXY_URL` fallback retained only after HTTP 403/429 throttling. R3Sub uses an authenticated account for Taiwan official subtitle releases; when `R3SUB_PROXY_URL` is set, it still tries direct access first and only keeps the dedicated proxy after a Cloudflare HTTP 403 challenge.
-- Sonarr/Radarr alternative titles and absolute episode numbers are injected into provider searches without extra LLM calls. ZIP/RAR/7z packs use a shared selector that first matches season/episode (including absolute anime numbering), then language, completeness, HI/forced flags, and ASS/SRT format. A built-in local-sibling provider can reuse subtitles from another same-duration encode before making network requests; downloaded candidates still pass the existing audio validation.
-- Translation recovery retains valid absolute-indexed cues and retries only missing or invalid cues in progressively smaller batches, preserving scene context. Incomplete relative numbering and duplicate IDs are rejected to prevent misassigned translations. Failures report missing IDs and the model's finish reason without logging dialogue or API credentials.
-- An optional local cue guard checks English-to-Chinese translations for meaning shifted to adjacent cues even when every ID is present. It makes no LLM calls and retries only flagged cues, with short nearby context. See [cue-guard setup](docs/openai-compatible-translation.md#detecting-shifted-translations-offline).
-- Target-language and personal-name preferences are prompt-only: English output is not rejected by a language heuristic or sent through an extra LLM review. Structural checks still recover missing cue indices without retranslating valid cues.
-- Scene context has no output indices. If a model still returns known context indices alongside requested absolute indices, only the requested cues are retained. Unknown or duplicate indices are rejected; context output is never used to infer shifted numbering.
-- Translate Simplified Chinese once and create Traditional Chinese locally with OpenCC, avoiding a second LLM request.
-- Save LLM subtitles as styled ASS files with separate `Target` and `Original` styles for every language. The defaults put larger bold yellow translated text above smaller white original text; both styles and the bottom margin can be adjusted independently with a live preview under **Settings > Subtitles > LLM Subtitle Appearance**. Existing appearance settings are reused for the translated style.
-- Send configured Apprise notifications, including Telegram, when an LLM translation completes or fails. Success messages include the target language, model, and output filename; failure messages include a short redacted reason.
-- Notify Jellyfin after subtitle downloads, uploads, deletions, synchronization, and translations. Configure the Jellyfin server, API key, libraries, and immediate or asynchronous refresh under **Settings > Jellyfin**. Immediate refresh uses `Default` media probing so newly created external subtitles are enumerated; manual season uploads serialize episode refreshes with a short interval because Jellyfin may acknowledge concurrent requests while skipping some subtitle scans.
+### 1. Context-Aware LLM Translation & Fansub Cultural Notes
 
-Provider subtitles remain authoritative. LLM subtitles are retained as a fallback and do not stop Bazarr from searching for a matching provider subtitle. Embedded Chinese prevents an unnecessary LLM translation, but it does not count as an external downloaded Chinese subtitle.
+- **OpenAI-Compatible & Ollama Translator**: Context-aware batch translation with configurable neighboring context lines, bounded output tokens, and **3 extra switchable API profiles** (endpoint, API key, model) under **Settings > Subtitles > Translating**.
+- **Top-of-Screen Cultural & Wordplay Notes (Chinese ASS)**:
+  - Enabled via **Settings > Subtitles > LLM Subtitle Appearance > Add top-of-screen cultural and wordplay notes (Chinese ASS)** (`translator.openai_cultural_notes`, enabled by default when Styled ASS is on).
+  - Runs as a dedicated, best-effort post-translation review pass (80-cue windows) so main dialogue translation and `cue-guard` alignment are never affected; failures degrade gracefully without aborting the subtitle job.
+  - Passes Sonarr/Radarr media overview and release year to avoid anachronistic references, verifies quoted terms against the source cue, deduplicates recurring wordplay stems across the episode, and renders non-overlapping top-center `Style: Note` (`Alignment=8`, `Layer=5`, `〔注〕...`) cues with a `>= 3.5s` minimum display floor. Automatically skipped for SRT and non-Chinese targets.
+- **Anime Embedded ASS Dialogue Cleaning**:
+  - Automatic and manual translation can extract directly from embedded text tracks (preferring the work's `originalLanguage` from Sonarr/Radarr, then English; skipping bitmap tracks like PGS/VobSub).
+  - For embedded `ASS/SSA` tracks, Bazarr extracts the native ASS stream and automatically filters out vector drawing paths (`\p1+`), screen-positioned animated signs (`\pos`/`\move`), karaoke/OP/ED/Signs styles, and consecutive frame-by-frame duplicates before sending clean dialogue cues to the LLM (reducing typical anime fansub tracks from thousands of typesetting events to ~350 clean dialogue lines).
+- **Styled Bilingual ASS & Local OpenCC Traditional Conversion**:
+  - Generates 1080p styled `.ass` subtitles with independently customizable `Target`, `Original`, and `Note` styles plus a live preview under **Settings > Subtitles > LLM Subtitle Appearance**.
+  - Streaming-friendly Chinese typography: spaces replace commas/periods (preserving decimals and abbreviations), utterance-ending `?`/`!` are trimmed, lines wrap cleanly at 48 display columns, dual speakers stay on one line with ASCII `-` markers, and English personal names keep recognizable Latin spelling while occupations/roles are translated (e.g., `Blue-Haired Lawyer` → `蓝发律师`).
+  - Translates Simplified Chinese once and produces Traditional Chinese (`.zh-TW`) locally via **OpenCC**, avoiding a second LLM pass.
+- **Offline Cue-Guard & Fault-Tolerant Recovery**:
+  - Optional local ONNX verifier (`ghcr.io/finalpi/bazarr-cue-guard:latest`) checks EN→ZH batches for semantically shifted cues without extra LLM calls.
+  - Multi-stage recovery preserves valid cues, tolerates partial duplicate or bare-number responses, splits stubborn displacement groups down to isolated single cues on the final round, and accepts validated single-cue recoveries instead of aborting an entire episode on embedding false positives.
+- **Source Priority, HI Filtering & Notifications**:
+  - Generated subtitles use low-priority `.llm.<lang>` filenames (`LLM` badge in UI) so Bazarr still accepts authoritative external provider subtitles later. Embedded Chinese blocks unnecessary LLM fallback, while unmarked external files are labeled `Unknown` rather than misclassified.
+  - Optional manual-translation HI cue removal strips sound/music labels while preserving sung lyrics.
+  - Sends Apprise notifications (including Telegram) on LLM translation completion or failure with redacted error summaries.
 
-Detailed behavior and benchmark notes are available in [audio timing filter](docs/audio-timing-filter.md), [audio timing benchmark](docs/audio-timing-benchmark.md), and [OpenAI-compatible translation](docs/openai-compatible-translation.md).
+### 2. Offline Speech, Embedded Reference & PGS Timing Validation
 
-## Enhanced Docker image
+- **Verify Before Saving**: Every downloaded subtitle is validated against speech timing before being saved. Failed candidates are aligned and re-verified, and rejected if timing still cannot be confirmed.
+- **Multi-Source Timing References**:
+  - Prefers matching embedded text tracks verified across bounded cached 2-minute windows.
+  - Extracts the **5.1 center dialogue channel (`FC`)** when available for cleaner speech VAD, with single interior silent-window tolerance when outer edges are confirmed.
+  - Falls back to **embedded bitmap PGS subtitle timing activity** for pure Chinese/anime subtitles when audio VAD is inconclusive.
+- **Segmented Alignment & Rejection Diagnostics**: Supports measured speed drift and piecewise offsets across edit gaps, leaves already-aligned files untouched, and persists rejected candidate diagnostics for inspection in the UI.
+- Fully offline — makes **zero LLM calls**. See [audio timing filter](docs/audio-timing-filter.md) and [audio timing benchmark](docs/audio-timing-benchmark.md).
 
-Movie auto-search tries candidates above the configured metadata score first. For a missing
-language with timing validation enabled, a second pass can try candidates scoring at least
-50% with an IMDb match or a matching title and year. It tries the best eligible result from
-each provider before returning to the next result from the same source, with at most six
-downloads per missing language. A low-scoring candidate is saved only after the timing
-validator positively confirms it. Upgrades and explicit minimum scores retain their threshold.
-For SubHD movies, absent edition or streaming-service information earns no points. Movie
-identity uses parsed release titles, known film aliases and release years.
+### 3. Chinese Subtitle Discovery, Movie Fallback & SubHD Workflow
 
-SubHD can reuse a manually verified session across downloads and container restarts.
-On the enhanced image, request a code with
-`docker exec -u abc bazarr python3 /usr/local/bin/subhd-session.py code SUBTITLE_ID`.
-Send the displayed digits to the official account named on the download page, then run
-`docker exec -u abc bazarr python3 /usr/local/bin/subhd-session.py status SUBTITLE_ID`.
-After it prints `Verified`, retry the download. The private Netscape cookie jar is stored under
-`SUBHD_COOKIE_DIR` (default `/config/subhd-session`). Each download uses a temporary copy on
-`subhd.me`, including when search found the ID on a mirror. Archive hosts receive no session cookie.
+- **Chinese Providers & Smart Archive Selection**:
+  - Adds **SubHD** and optional **R3Sub** providers alongside upstream providers, using direct-first access with automatic proxy fallback (`SUBHD_PROXY_URL` / `R3SUB_PROXY_URL`) only after HTTP 403/429 or Cloudflare challenges.
+  - Injects Sonarr/Radarr alternative titles, English folder titles, and absolute anime episode numbers into searches.
+  - Shared ZIP/RAR/7z archive selector prioritizes episode match (including absolute numbering), language variant (`CHS`/`CHT`/bilingual), completeness, HI/forced flags, and ASS/SRT format.
+  - Built-in local-sibling reuse checks same-duration local encodes before hitting external providers.
+- **Two-Stage Validated Movie Fallback**:
+  - First searches candidates above the configured score threshold. If a language is still missing and timing validation is enabled, a second pass tries candidates scoring `>= 50%` with an IMDb match or matching title + year across diverse providers (up to 6 trials), saving a low-scoring subtitle **only** after timing validation positively confirms it.
+- **Manual Search Enhancements**: Pick specific providers and enter custom search titles/aliases per search (for SubHD, R3Sub, Assrt, Zimuku) directly in the Manual Search dialog.
+- **SubHD Manual WeChat Verification & Session Reuse**:
+  - Reuse a manually verified session across downloads and container restarts via `/usr/local/bin/subhd-session.py`:
+    ```bash
+    docker exec -u abc bazarr python3 /usr/local/bin/subhd-session.py code SUBTITLE_ID
+    # Send the displayed 6-digit code to SubHD's official WeChat account, then verify:
+    docker exec -u abc bazarr python3 /usr/local/bin/subhd-session.py status SUBTITLE_ID
+    ```
+    Cookies are stored privately under `SUBHD_COOKIE_DIR` (default `/config/subhd-session`) and used only on `subhd.me` (never sent to archive hosts).
+  - Optional operator relay (`SUBHD_NOTICE_URL` + `SUBHD_NOTICE_KEY_FILE`) sends only the 6-digit verification code (rate-limited to once per 5 minutes).
+  - Optional browser verification helper (`integrations/wechat2tg/subhd-verify.{html,js,css}` + `SUBHD_WECHAT2TG_VERIFY_URL`) adds a same-origin verification link in search results for logged-in `wechat2tg` WebUI users.
 
-For a private notification relay, optionally set `SUBHD_NOTICE_URL` to the relay's
-`/api/open/official/send` endpoint and `SUBHD_NOTICE_KEY_FILE` to a private file
-containing its API key. Use this only with a relay where `name` is a notification
-title and delivery is to the operator. When SubHD requires verification, the
-notification body contains only the six-digit code. Send it to the official
-account yourself. Bazarr limits the relay to one attempt per five minutes for
-the shared session.
+### 4. Whole-Season Uploads, Source Badges & Jellyfin Refresh
 
-SubHD may ask the viewer to send a number to its WeChat official account. An optional
-manual verification link in movie and episode search results opens a same-origin
-helper on wechat2tg. Serve the three `integrations/wechat2tg/subhd-verify.{html,js,css}`
-assets in the wechat2tg WebUI static directory and set `SUBHD_WECHAT2TG_VERIFY_URL`
-on Bazarr to the full URL of that HTML page. The helper requires the logged-in
-wechat2tg WebUI and its `/api/open/official` routes. Enter the number from the
-official SubHD download page and click Send. The helper looks up the exact followed
-account and sends only the typed digits. Return to the same SubHD browser tab to
-download, then use Bazarr Upload. Browser verification does not authorize a
-separate Bazarr background download session.
+- **Smart Whole-Season Upload**: Drag and drop multiple ASS/SRT files anywhere on a series page (Firefox-compatible) even without assigning a language profile. Auto-detects `SC`/`CHS`/`TC`/`CHT` markers, UTF-8 language content (Simplified/Traditional Chinese, Japanese, Korean, English), and `[01]`-style episode numbers, with inline editing before upload.
+- **Source Badges**: Clearly distinguishes `MISSING`, `LLM`, `EMBEDDED`, and `Unknown` subtitle states in the UI.
+- **Jellyfin Integration**: Configure server URL, API key, libraries, and immediate/async refresh under **Settings > Jellyfin**. Triggers `Default` media probing after downloads, uploads, deletions, syncs, and translations, with serialized refreshes on batch season uploads.
 
-Every push to `master` publishes a multi-platform image for `linux/amd64` and `linux/arm64` to GitHub Container Registry:
+---
 
-```bash
-docker pull ghcr.io/finalpi/bazarr:latest
-```
+## Quick Start (Multi-Platform Docker Images)
 
-Use it in an existing LinuxServer Bazarr Compose file by changing only the image:
+Every push to `master` runs the regression test suite and publishes multi-platform (`linux/amd64`, `linux/arm64`) images to GitHub Container Registry:
+
+- Main image: `ghcr.io/finalpi/bazarr:latest` (tags: `latest`, `master`, `sha-<commit>`)
+- Optional offline cue-guard sidecar: `ghcr.io/finalpi/bazarr-cue-guard:latest`
+
+Drop-in replacement for an existing LinuxServer Bazarr Compose setup (keep your existing `/config`, `/tv`, and `/movies` volume mappings):
 
 ```yaml
 services:
   bazarr:
     image: ghcr.io/finalpi/bazarr:latest
     container_name: bazarr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Shanghai
+      # Optional: enable offline semantic cue-guard sidecar
+      - BAZARR_CUE_GUARD_URL=http://cue-guard:8088
     volumes:
       - ./config:/config
       - /path/to/tv:/tv
@@ -131,97 +129,38 @@ services:
     ports:
       - "6767:6767"
     restart: unless-stopped
+
+  # Optional: offline EN->ZH shifted-cue verifier (no LLM calls)
+  cue-guard:
+    image: ghcr.io/finalpi/bazarr-cue-guard:latest
+    restart: unless-stopped
 ```
 
-Available tags are `latest`, `master`, and `sha-<commit>`. Keep the existing `/config`, `/tv`, and `/movies` mappings when replacing another LinuxServer Bazarr image. The first workflow run creates the GHCR package; its visibility must be public for anonymous pulls.
+### Detailed Documentation
 
-## Links
+- [OpenAI-Compatible Translation & Cue-Guard Setup](docs/openai-compatible-translation.md)
+- [Offline Audio Timing Filter](docs/audio-timing-filter.md)
+- [Audio Timing Benchmark](docs/audio-timing-benchmark.md)
 
-| Resource         | Link                                                            |
-| ---------------- | --------------------------------------------------------------- |
-| Documentation    | [Wiki](https://wiki.bazarr.media)                               |
-| Support          | [Discord](https://discord.gg/MH2e2eb)                           |
-| Bug reports      | [GitHub Issues](https://github.com/morpheus65535/bazarr/issues) |
-| Feature requests | [Feature Upvote](http://features.bazarr.media)                  |
+---
 
-## Support the project
+## About Upstream Bazarr
 
-At the request of some users, here is a way to show appreciation for the efforts made in the development of Bazarr:
+Bazarr is a companion application to Sonarr and Radarr that manages and downloads subtitles based on your requirements. It only manages series and movies indexed in Sonarr and Radarr.
 
-[![Donate](https://img.shields.io/badge/Donate-PayPal-green.svg)](https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=XHHRWXT9YB7WE&source=url)
+| Upstream Resource | Link |
+| --- | --- |
+| Upstream Repo | [morpheus65535/bazarr](https://github.com/morpheus65535/bazarr) |
+| Documentation | [Wiki](https://wiki.bazarr.media) |
+| Community | [Discord](https://discord.gg/MH2e2eb) |
+| Support Upstream | [![Donate](https://img.shields.io/badge/Donate-PayPal-green.svg)](https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=XHHRWXT9YB7WE&source=url) |
 
-## Major features
+<details>
+<summary>Supported subtitle providers (click to expand)</summary>
 
-- Support for major platforms: Windows, Linux, macOS, Raspberry Pi, etc.
-- Automatically add new series and episodes from Sonarr.
-- Automatically add new movies from Radarr.
-- Series- and movie-based subtitle language configuration.
-- Scan your existing library for internal and external subtitles and download any missing ones.
-- Keep a history of what was downloaded, from where, and when.
-- Manual search to download subtitles on demand. The episode **Manual Search** and movie **Manual** dialogs let you choose providers for one search and enter a custom title or alias for SubHD, R3Sub, Assrt, and Zimuku. Keep **All enabled providers** checked and the keyword blank to use automatic matching, then choose a returned candidate to download. Downloads still pass subtitle parsing and audio timing validation.
-- Upgrade previously downloaded subtitles when a better one is found.
-- Delete external subtitles from disk.
-- Support for 184 subtitle languages, including forced/foreign subtitles depending on providers.
-- A beautiful UI based on Sonarr.
+- Addic7ed, AnimeKalesi, Animetosho, AnimeSub.info, Assrt, AvistaZ, BetaSeries, BSplayer, CinemaZ, Embedded Subtitles, Gestdown.info, GreekSubs, GreekSubtitles, HDBits.org, Hosszupuska, Karagarga.in, Ktuvit, LegendasDivx, Legendas.net, Napiprojekt, Napisy24, Nekur, OpenSubtitles.com, OpenSubtitles.org, Pipocas.tv, Prijevodi-Online, **R3Sub (fork)**, RegieLive, Sous-Titres.eu, SubDL, subf2m.co, **SubHD (fork)**, Subs.sab.bz, Subs4Free, Subs4Series, Subsarr, Subscene, Subscenter, SubsRo, Subsunacs.net, SubSynchro, Subtis, Subtitrari-noi.ro, subtitri.id.lv, Subtitulamos.tv, SubX, Supersubtitles, Titlovi, Titrari.ro, Titulky.com, Turkcealtyazi.org, TuSubtitulo, TVSubtitles, Whisper, Wizdom, XSubs, Yavka.net, YIFY Subtitles, Zimuku.
 
-## Supported subtitle providers
-
-- Addic7ed
-- AnimeKalesi
-- Animetosho (requires AniDb HTTP API client described [here](https://wiki.anidb.net/HTTP_API_Definition))
-- AnimeSub.info
-- Assrt
-- AvistaZ, CinemaZ (Get session cookies using method described [here](https://github.com/morpheus65535/bazarr/pull/2375#issuecomment-2057010996))
-- BetaSeries
-- BSplayer
-- Embedded Subtitles
-- Gestdown.info
-- GreekSubs
-- GreekSubtitles
-- HDBits.org
-- Hosszupuska
-- Karagarga.in
-- Ktuvit (Get `hashed_password` using method described [here](https://github.com/XBMCil/service.subtitles.ktuvit))
-- LegendasDivx
-- Legendas.net
-- Napiprojekt
-- Napisy24
-- Nekur
-- OpenSubtitles.com
-- OpenSubtitles.org (VIP users only)
-- Pipocas.tv
-- Prijevodi-Online
-- RegieLive
-- Sous-Titres.eu
-- SubDL
-- subf2m.co
-- Subs.sab.bz
-- Subs4Free
-- Subs4Series
-- Subsarr (self-hosted, requires [slimcdk/subsarr](https://github.com/slimcdk/subsarr))
-- Subscene
-- Subscenter
-- SubsRo
-- Subsunacs.net
-- SubSynchro
-- Subtis
-- Subtitrari-noi.ro
-- subtitri.id.lv
-- Subtitulamos.tv
-- SubX
-- Supersubtitles
-- Titlovi
-- Titrari.ro
-- Titulky.com
-- Turkcealtyazi.org
-- TuSubtitulo
-- TVSubtitles
-- Whisper (requires [ahmetoner/whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice))
-- Wizdom
-- XSubs
-- Yavka.net
-- YIFY Subtitles
-- Zimuku
+</details>
 
 ## Screenshot
 
@@ -229,7 +168,7 @@ At the request of some users, here is a way to show appreciation for the efforts
 
 ## Acknowledgements
 
-Thanks to the folks at OpenSubtitles for their logo, which inspired ours.
+Thanks to the upstream [Bazarr](https://github.com/morpheus65535/bazarr) team and to the folks at OpenSubtitles for their logo, which inspired Bazarr's.
 
 ## License
 
