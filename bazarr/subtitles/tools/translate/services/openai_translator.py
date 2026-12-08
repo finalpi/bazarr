@@ -422,7 +422,7 @@ class OpenAICompatibleTranslatorService:
                  _numbered(targets))
         payload = {
             'model': profile['model'],
-            'temperature': 0,
+            'temperature': 0.2 if getattr(self, '_echo_retry_round', False) else 0,
             # Bound verbose/reasoning-capable local models while leaving enough room per cue.
             'max_tokens': max(512, min(8192, len(targets) * 128)),
             'messages': [{'role': 'user', 'content': prompt}],
@@ -466,6 +466,24 @@ class OpenAICompatibleTranslatorService:
                      '<br' in result[index].lower())):
                 invalid_ids.add(index)
         speaker_ids = invalid_ids - missing_ids
+        echoed_ids = set()
+        if self.to_lang in {'zho', 'zht'} and str(self.from_lang).lower() not in {'zh', 'zho', 'zht'}:
+            candidate_echoes = {
+                target['index']
+                for target in targets
+                if target['index'] in result and target['index'] not in invalid_ids
+                and result[target['index']] != OMIT_HI_CUE
+                and self._is_echoed_english_cue(target['content'], result[target['index']])
+            }
+            valid_count = sum(
+                1 for target in targets
+                if target['index'] in result and target['index'] not in invalid_ids
+                and result[target['index']] != OMIT_HI_CUE
+            )
+            if len(candidate_echoes) >= 3 or (
+                    candidate_echoes and len(candidate_echoes) == valid_count and valid_count >= 2):
+                echoed_ids = candidate_echoes
+                invalid_ids.update(echoed_ids)
         displaced_ids = self._check_cue_alignment(
             targets, context, {index: text for index, text in result.items() if index not in invalid_ids})
         if (displaced_ids and len(targets) == 1 and not invalid_ids and
@@ -478,12 +496,23 @@ class OpenAICompatibleTranslatorService:
         if invalid_ids:
             partial_result = {index: text for index, text in result.items() if index not in invalid_ids}
             raise TranslationConstraintError(
-                'Model cue verification failed: missing=%s, speaker_invalid=%s, displaced=%s, '
+                'Model cue verification failed: missing=%s, speaker_invalid=%s, echoed=%s, displaced=%s, '
                 'finish_reason=%s, returned=%d/%d' % (
-                    sorted(missing_ids), sorted(speaker_ids), sorted(displaced_ids),
+                    sorted(missing_ids), sorted(speaker_ids), sorted(echoed_ids), sorted(displaced_ids),
                     choice.get('finish_reason', 'unknown'), len(result), len(target_ids)),
                 partial_result, invalid_ids, displaced_ids)
         return result
+
+    @staticmethod
+    def _is_echoed_english_cue(source_text, target_text):
+        if re.search(r'[\u4e00-\u9fff]', target_text):
+            return False
+        src_words = re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", source_text.lower())
+        tgt_words = re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", target_text.lower())
+        if len(src_words) < 4 or len(tgt_words) < 4:
+            return False
+        src_set = set(src_words)
+        return (len(src_set & set(tgt_words)) / len(src_set)) >= 0.75
 
     def _translate_batch(self, targets, context, description):
         error = None
@@ -491,6 +520,7 @@ class OpenAICompatibleTranslatorService:
         pending = list(targets)
         working_context = [dict(item) for item in context]
         suspect_alignment = False
+        suspect_echo = False
         for attempt in range(3):
             # Each recovery round uses smaller requests, but retains the scene
             # context and all previously accepted translations.
@@ -505,11 +535,14 @@ class OpenAICompatibleTranslatorService:
                     request_context = [item for item in working_context if item['index'] in nearby]
                 try:
                     self._allow_isolated_single_cue = attempt >= 1 and len(chunk) == 1
+                    self._echo_retry_round = attempt >= 1 and suspect_echo
                     translated.update(self._request(chunk, request_context, description))
                 except TranslationConstraintError as exc:
                     error = exc
                     translated.update(exc.partial_result)
                     suspect_alignment |= bool(exc.displaced_ids)
+                    if 'echoed=[' in str(exc) and 'echoed=[]' not in str(exc):
+                        suspect_echo = True
                     logger.warning('Translation recovery round %d/3: %s', attempt + 1, exc)
                 except (requests.RequestException, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
                     error = exc
@@ -517,6 +550,7 @@ class OpenAICompatibleTranslatorService:
                                    attempt + 1, type(exc).__name__)
                 finally:
                     self._allow_isolated_single_cue = False
+                    self._echo_retry_round = False
                 for item in working_context:
                     if item['index'] in translated:
                         item['translation'] = translated[item['index']]

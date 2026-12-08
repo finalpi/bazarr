@@ -489,6 +489,42 @@ def test_english_output_does_not_trigger_language_or_name_review():
     assert len(calls) == 1
 
 
+def test_echoed_english_batch_triggers_retry_with_temperature_bump(monkeypatch):
+    ns = load_translation_namespace(translator_settings())
+    monkeypatch.setattr(ns['time'], 'sleep', lambda _: None)
+    service = make_service(ns, 'source.srt', 'translated.srt')
+    responses = iter([
+        "[600] ♪ But then love goes away ♪\n"
+        "[601] ♪ No matter what it doesn't stay as strong ♪\n"
+        "[602] ♪ And then you're left with nothing ♪\n"
+        "[603] 好的",
+        "[600] ♪ 但爱终会消逝 ♪\n[601] ♪ 无论如何它都不再坚固 ♪",
+        "[602] ♪ 然后你便一无所有 ♪",
+    ])
+    temps = []
+
+    def post(*args, **kwargs):
+        temps.append(kwargs['json']['temperature'])
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
+            'choices': [{'finish_reason': 'stop', 'message': {'content': next(responses)}}]})
+
+    ns['requests'] = SimpleNamespace(post=post, RequestException=Exception)
+    targets = [
+        {'index': 600, 'content': '♪ But then love goes away ♪'},
+        {'index': 601, 'content': "♪ No matter what it doesn't stay as strong ♪"},
+        {'index': 602, 'content': "♪ And then you're left with nothing ♪"},
+        {'index': 603, 'content': 'Okay'},
+    ]
+    assert service._translate_batch(targets, targets, '') == {
+        600: '♪ 但爱终会消逝 ♪',
+        601: '♪ 无论如何它都不再坚固 ♪',
+        602: '♪ 然后你便一无所有 ♪',
+        603: '好的',
+    }
+    assert temps[0] == 0
+    assert temps[1:] == [0.2, 0.2]
+
+
 def test_right_ids_with_neighboring_meanings_retry_only_displaced_cues(monkeypatch):
     namespace = load_translation_namespace(translator_settings())
     service = make_service(namespace, 'source.srt', 'translated.srt')
