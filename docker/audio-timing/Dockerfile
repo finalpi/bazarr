@@ -28,8 +28,7 @@ COPY bazarr/subtitles/reference_alignment.py bazarr/subtitles/reference_sampling
 COPY bazarr/subtitles/provenance.py /app/bazarr/bin/bazarr/subtitles/provenance.py
 COPY bazarr/subtitles/rejections.py /app/bazarr/bin/bazarr/subtitles/rejections.py
 COPY bazarr/subtitles/season.py /app/bazarr/bin/bazarr/subtitles/season.py
-COPY bazarr/subtitles/refiners/database.py /app/bazarr/bin/bazarr/subtitles/refiners/database.py
-COPY bazarr/subtitles/refiners/ffprobe.py /app/bazarr/bin/bazarr/subtitles/refiners/ffprobe.py
+COPY bazarr/subtitles/refiners/database.py bazarr/subtitles/refiners/ffprobe.py bazarr/subtitles/refiners/anidb.py bazarr/subtitles/refiners/anilist.py /app/bazarr/bin/bazarr/subtitles/refiners/
 COPY bazarr/subtitles/indexer/series.py bazarr/subtitles/indexer/movies.py bazarr/subtitles/indexer/utils.py /app/bazarr/bin/bazarr/subtitles/indexer/
 COPY bazarr/subtitles/tools/delete.py /app/bazarr/bin/bazarr/subtitles/tools/delete.py
 COPY bazarr/subtitles/tools/translate/main.py bazarr/subtitles/tools/translate/traditional.py bazarr/subtitles/tools/translate/openai_profiles.py bazarr/subtitles/tools/translate/hi_filter.py bazarr/subtitles/tools/translate/cue_guard.py /app/bazarr/bin/bazarr/subtitles/tools/translate/
@@ -39,7 +38,7 @@ COPY custom_libs/subliminal_patch/movie_fallback.py /app/bazarr/bin/custom_libs/
 COPY custom_libs/subliminal_patch/chinese.py /app/bazarr/bin/custom_libs/subliminal_patch/chinese.py
 COPY custom_libs/subliminal_patch/subtitle_coverage.py /app/bazarr/bin/custom_libs/subliminal_patch/subtitle_coverage.py
 COPY custom_libs/subliminal_patch/converters/subdl.py custom_libs/subliminal_patch/converters/subsource.py /app/bazarr/bin/custom_libs/subliminal_patch/converters/
-COPY custom_libs/subliminal_patch/providers/subhd.py custom_libs/subliminal_patch/providers/r3sub.py custom_libs/subliminal_patch/providers/localsibling.py custom_libs/subliminal_patch/providers/subdl.py custom_libs/subliminal_patch/providers/subsource.py custom_libs/subliminal_patch/providers/utils.py custom_libs/subliminal_patch/providers/zimuku.py custom_libs/subliminal_patch/providers/assrt.py custom_libs/subliminal_patch/providers/animetosho.py custom_libs/subliminal_patch/providers/embeddedsubtitles.py custom_libs/subliminal_patch/providers/jimaku.py /app/bazarr/bin/custom_libs/subliminal_patch/providers/
+COPY custom_libs/subliminal_patch/providers/subhd.py custom_libs/subliminal_patch/providers/r3sub.py custom_libs/subliminal_patch/providers/localsibling.py custom_libs/subliminal_patch/providers/subdl.py custom_libs/subliminal_patch/providers/subsource.py custom_libs/subliminal_patch/providers/subtitlecat.py custom_libs/subliminal_patch/providers/subsdump.py custom_libs/subliminal_patch/providers/tsukihime.py custom_libs/subliminal_patch/providers/utils.py custom_libs/subliminal_patch/providers/zimuku.py custom_libs/subliminal_patch/providers/assrt.py custom_libs/subliminal_patch/providers/animetosho.py custom_libs/subliminal_patch/providers/animetosho_net.py custom_libs/subliminal_patch/providers/embeddedsubtitles.py custom_libs/subliminal_patch/providers/jimaku.py /app/bazarr/bin/custom_libs/subliminal_patch/providers/
 COPY frontend/build/ /app/bazarr/bin/frontend/build/
 RUN pip install --no-cache-dir opencc-python-reimplemented==0.1.7 && \
     python3 -m compileall -q /app/bazarr/bin/bazarr/api /app/bazarr/bin/bazarr/jellyfin /app/bazarr/bin/bazarr/radarr /app/bazarr/bin/bazarr/sonarr /app/bazarr/bin/bazarr/utilities /app/bazarr/bin/bazarr/subtitles /app/bazarr/bin/custom_libs/subliminal_patch /app/bazarr/bin/bazarr/app/config.py /app/bazarr/bin/bazarr/app/get_providers.py /app/bazarr/bin/bazarr/app/ui.py /app/bazarr/bin/bazarr/app/jobs_queue.py && \

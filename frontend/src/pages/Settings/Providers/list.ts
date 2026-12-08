@@ -89,6 +89,19 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
     message: "Requires AniDB Integration.",
   },
   {
+    key: "animetosho_net",
+    name: "AnimeTosho.net",
+    description:
+      "AnimeTosho.net is a free, completely automated service which mirrors most torrents posted on TokyoTosho's anime category, Nyaa.si's English translated anime category and AniDex's anime category.",
+    message: "Requires AniDB Integration.",
+  },
+  {
+    key: "tsukihime",
+    name: "TsukiHime",
+    description:
+      "Anime subtitle tracks extracted from the releases indexed by TsukiHime.",
+  },
+  {
     key: "animesubinfo",
     name: "AnimeSub.info",
     description: "Polish Anime Subtitles Provider",
@@ -527,6 +540,24 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
   },
   { key: "subscenter", description: "Hebrew Subtitles Provider" },
   {
+    key: "subsdump",
+    name: "SubsDump",
+    description:
+      "Connect Bazarr to a self-hosted SubsDump instance for fast subtitle search and downloads from your local Subscene archive (https://github.com/D3lphi3r/SubsDump).",
+    inputs: [
+      {
+        type: "text",
+        key: "base_url",
+        name: "Base URL",
+      },
+      {
+        type: "password",
+        key: "api_key",
+        name: "API Key (optional)",
+      },
+    ],
+  },
+  {
     key: "subsro",
     name: "Subs.ro",
     description: "Romanian Subtitles Provider",
@@ -579,6 +610,18 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
         type: "text",
         key: "api_key",
         name: "API Key",
+      },
+    ],
+  },
+  {
+    key: "subtitlecat",
+    name: "Subtitle Cat",
+    description: "Multi-language Subtitles Provider",
+    inputs: [
+      {
+        type: "switch",
+        key: "include_machine_translated",
+        name: "Include subtitles machine translated by SubtitleCat in search results",
       },
     ],
   },

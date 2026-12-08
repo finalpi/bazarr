@@ -358,6 +358,8 @@ def get_providers_auth():
         "animetosho": {
             'search_threshold': settings.animetosho.search_threshold,
         },
+        "animetosho_net": {},
+        "tsukihime": {},
         "subdl": {
             'api_key': settings.subdl.api_key,
         },
@@ -371,6 +373,10 @@ def get_providers_auth():
         'subsarr': {
             'base_url': settings.subsarr.base_url,
         },
+        'subsdump': {
+            'base_url': settings.subsdump.base_url,
+            'api_key': settings.subsdump.api_key,
+        },
         'animesubinfo': {},
         'subx':
             {
@@ -378,7 +384,10 @@ def get_providers_auth():
             },
         'subsro': {
             'api_key': settings.subsro.api_key,
-        }
+        },
+        'subtitlecat': {
+            'include_machine_translated': settings.subtitlecat.include_machine_translated,
+        },
     }
 
 
