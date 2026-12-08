@@ -238,6 +238,15 @@ _FFPROBE_BINARY = get_binary("ffprobe")
 _FFMPEG_BINARY = get_binary("ffmpeg")
 
 
+def _get_mediainfo_binary():
+    try:
+        return get_binary("mediainfo")
+    except Exception:
+        logging.warning("BAZARR could not find the mediainfo binary; embedded subtitles "
+                        "language detection will fall back to ffprobe.")
+        return None
+
+
 def get_providers_auth():
     return {
         'addic7ed': {
@@ -322,6 +331,7 @@ def get_providers_auth():
             'timeout': settings.embeddedsubtitles.timeout,
             'unknown_as_fallback': settings.embeddedsubtitles.unknown_as_fallback,
             'fallback_lang': settings.embeddedsubtitles.fallback_lang,
+            'mediainfo_path': _get_mediainfo_binary() if settings.embeddedsubtitles.use_mediainfo else None,
         },
         'karagarga': {
             'username': settings.karagarga.username,
@@ -465,12 +475,17 @@ def throttled_count(name):
     else:
         throttle_count[name] = {"count": 1, "time": (datetime.datetime.now() + datetime.timedelta(seconds=120))}
 
-    if throttle_count[name]['count'] >= 5:
-        return True
+    # the window is evaluated first so that failures older than it cannot add up to a
+    # throttle: a provider that has been quiet since then starts counting again from one
     if throttle_count[name]['time'] <= datetime.datetime.now():
         throttle_count[name] = {"count": 1, "time": (datetime.datetime.now() + datetime.timedelta(seconds=120))}
-    logging.info("Provider %s throttle count %s of 5, waiting 5sec and trying again", name,
-                 throttle_count[name]['count'])
+    count = throttle_count[name]['count']
+    if count >= 5:
+        # spent on the throttle being applied, so the next one starts from a clean count.
+        # Searches run in parallel and can report the same provider, hence the tolerant pop
+        throttle_count.pop(name, None)
+        return True
+    logging.info("Provider %s throttle count %s of 5, waiting 5sec and trying again", name, count)
     time.sleep(5)
     return False
 
@@ -524,6 +539,8 @@ def reset_throttled_providers(only_auth_or_conf_error=False):
                                                                'PaymentRequired']:
             continue
         tp.pop(provider, None)
+        # the reset hands back a clean slate, including strikes not yet spent on a throttle
+        throttle_count.pop(provider, None)
     set_throttled_providers(str(tp))
     update_throttled_provider()
     if only_auth_or_conf_error:

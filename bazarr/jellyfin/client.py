@@ -60,14 +60,15 @@ class JellyfinClient:
         }).json()
         return data.get('Items', [])
 
-    def refresh_item(self, item_id: str) -> None:
+    def refresh_item(self, item_id: str, metadata_refresh_mode: str = 'Default',
+                     image_refresh_mode: str = 'None') -> None:
         """POST /Items/{itemId}/Refresh — trigger metadata refresh for a specific item."""
         self.post(f'/Items/{item_id}/Refresh', params={
             # ValidationOnly can return 204 without re-enumerating newly added
             # external subtitle streams. Default performs the required media
             # probe without replacing existing metadata or images.
-            'metadataRefreshMode': 'Default',
-            'imageRefreshMode': 'None',
+            'metadataRefreshMode': metadata_refresh_mode,
+            'imageRefreshMode': image_refresh_mode,
             'replaceAllMetadata': 'false',
             'replaceAllImages': 'false',
         })

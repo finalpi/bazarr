@@ -21,6 +21,7 @@ from collections import defaultdict
 from bs4 import UnicodeDammit
 from babelfish import LanguageReverseError
 from guessit.jsonutils import GuessitEncoder
+from guessit.api import GuessitException
 from subliminal import refiner_manager
 from concurrent.futures import as_completed
 
@@ -390,9 +391,10 @@ class SZProviderPool(ProviderPool):
                 if not self.ban_list.is_valid(s):
                     continue
 
-                # SubHD packages can contain distinct simplified/traditional files
-                # under one site ID. Keep the language variants separately.
-                identity = (s.id, str(s.language)) if provider == 'subhd' else s.id
+                # Providers can expose multiple language variants of one archive
+                # under the same persistent subtitle ID. Language equality includes
+                # the country, script, forced and hearing-impaired flags.
+                identity = (s.id, s.language)
                 if identity in seen:
                     continue
 
@@ -573,6 +575,10 @@ class SZProviderPool(ProviderPool):
 
             except AttributeError:
                 logger.error("%r: Match computation failed: %s", s, traceback.format_exc())
+                continue
+            except GuessitException as e:
+                # guessit cannot parse this subtitle's release text; skip only this subtitle
+                logger.error("%r: Match computation failed, subtitle skipped: %s", s, (str(e).splitlines() or [""])[0][:200])
                 continue
 
             orig_matches = matches.copy()
