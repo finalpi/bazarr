@@ -21,7 +21,7 @@ from .pool import update_pools, _get_pool
 from .utils import get_video, _get_lang_obj, _get_scores, _set_forced_providers
 from .processing import process_subtitle, _queue_missing_chinese_translation
 from .audio_validation import validate_download
-from .translation_priority import append_original_language
+from .translation_priority import append_original_language, is_llm_subtitle
 
 
 def _annotate_embedded_formats(existing, ffprobe_cache):
@@ -160,10 +160,11 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                             fld = get_target_folder(path)
                             chmod = int(settings.general.chmod, 8) if not sys.platform.startswith(
                                 'win') and settings.general.chmod_enabled else None
-                            if is_upgrade and previous_subtitles_to_delete:
+                            if is_upgrade and previous_subtitles_to_delete and not is_llm_subtitle(
+                                    previous_subtitles_to_delete):
                                 try:
                                     # delete previously downloaded subtitles in case of an upgrade to prevent edge loop
-                                    # issue.
+                                    # issue. Never delete generated .llm.* subtitles so they coexist with external subs.
                                     os.remove(previous_subtitles_to_delete)
                                 except (OSError, FileNotFoundError):
                                     pass

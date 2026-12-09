@@ -22,7 +22,7 @@ COPY bazarr/jellyfin/ /app/bazarr/bin/bazarr/jellyfin/
 COPY bazarr/radarr/sync/movies.py bazarr/radarr/sync/parser.py /app/bazarr/bin/bazarr/radarr/sync/
 COPY bazarr/sonarr/sync/episodes.py bazarr/sonarr/sync/parser.py /app/bazarr/bin/bazarr/sonarr/sync/
 COPY bazarr/utilities/post_processing.py /app/bazarr/bin/bazarr/utilities/post_processing.py
-COPY bazarr/subtitles/audio_validation.py bazarr/subtitles/download.py bazarr/subtitles/manual.py bazarr/subtitles/pool.py bazarr/subtitles/post_processing.py bazarr/subtitles/processing.py bazarr/subtitles/embedded_translation.py bazarr/subtitles/translation_priority.py bazarr/subtitles/upload.py /app/bazarr/bin/bazarr/subtitles/
+COPY bazarr/subtitles/audio_validation.py bazarr/subtitles/download.py bazarr/subtitles/manual.py bazarr/subtitles/pool.py bazarr/subtitles/post_processing.py bazarr/subtitles/processing.py bazarr/subtitles/embedded_translation.py bazarr/subtitles/translation_priority.py bazarr/subtitles/upgrade.py bazarr/subtitles/upload.py /app/bazarr/bin/bazarr/subtitles/
 COPY bazarr/subtitles/audio_reference.py /app/bazarr/bin/bazarr/subtitles/audio_reference.py
 COPY bazarr/subtitles/reference_alignment.py bazarr/subtitles/reference_sampling.py bazarr/subtitles/segmented_alignment.py /app/bazarr/bin/bazarr/subtitles/
 COPY bazarr/subtitles/provenance.py /app/bazarr/bin/bazarr/subtitles/provenance.py

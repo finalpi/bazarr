@@ -22,6 +22,7 @@ from subtitles.indexer.movies import store_subtitles_movie
 from subtitles.indexer.series import store_subtitles
 from utilities.path_mappings import path_mappings
 from .download import generate_subtitles
+from .translation_priority import is_llm_subtitle
 from app.event_handler import event_stream
 
 
@@ -89,6 +90,9 @@ def upgrade_episodes_subtitles(job_id=None, wait_for_completion=False):
     for item in episodes_data:
         # do not consider subtitles that do not exist on disk anymore
         if item['subtitles_path'] != item['external_subtitles']:
+            continue
+        # generated .llm.* subtitles coexist with external subtitles and are never replaced by upgrades
+        if is_llm_subtitle(item['subtitles_path']):
             continue
 
         # Mark upgradable and get original_id
@@ -197,6 +201,9 @@ def upgrade_movies_subtitles(job_id=None, wait_for_completion=False):
     for item in movies_data:
         # do not consider subtitles that do not exist on disk anymore
         if item['subtitles_path'] != item['external_subtitles']:
+            continue
+        # generated .llm.* subtitles coexist with external subtitles and are never replaced by upgrades
+        if is_llm_subtitle(item['subtitles_path']):
             continue
 
         # Mark upgradable and get original_id
@@ -330,6 +337,7 @@ def get_upgradable_episode_subtitles(history_id_list=None):
         select(TableHistory.id,
                TableHistory.video_path,
                TableHistory.language,
+               TableHistory.subtitles_path,
                TableHistory.upgradedFromId)
         .select_from(TableHistory)
         .join(TableShows, onclause=TableHistory.sonarrSeriesId == TableShows.sonarrSeriesId)
@@ -347,6 +355,10 @@ def get_upgradable_episode_subtitles(history_id_list=None):
     for subtitle_to_upgrade in subtitles_to_upgrade:
         # exclude subtitles that are not in history_id_list if provided
         if history_id_list and subtitle_to_upgrade.id not in history_id_list:
+            continue
+
+        # generated .llm.* subtitles stay alongside external subtitles and must not be deleted by upgrades
+        if is_llm_subtitle(subtitle_to_upgrade.subtitles_path):
             continue
 
         # exclude subtitles with ID that as been "upgraded from" and shouldn't be considered
@@ -412,6 +424,7 @@ def get_upgradable_movies_subtitles(history_id_list=None):
         select(TableHistoryMovie.id,
                TableHistoryMovie.video_path,
                TableHistoryMovie.language,
+               TableHistoryMovie.subtitles_path,
                TableHistoryMovie.upgradedFromId)
         .select_from(TableHistoryMovie)
         .join(TableMovies, onclause=TableHistoryMovie.radarrId == TableMovies.radarrId)
@@ -428,6 +441,10 @@ def get_upgradable_movies_subtitles(history_id_list=None):
     for subtitle_to_upgrade in subtitles_to_upgrade:
         # exclude subtitles that are not in history_id_list if provided
         if history_id_list and subtitle_to_upgrade.id not in history_id_list:
+            continue
+
+        # generated .llm.* subtitles stay alongside external subtitles and must not be deleted by upgrades
+        if is_llm_subtitle(subtitle_to_upgrade.subtitles_path):
             continue
 
         # exclude subtitles with ID that as been "upgraded from" and shouldn't be considered

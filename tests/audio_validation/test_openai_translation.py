@@ -1088,3 +1088,15 @@ def test_cultural_notes_skipped_for_srt_or_disabled_or_non_chinese(tmp_path):
         service.translate(job_id=1)
         assert called == []
 
+
+def test_upgrade_and_download_never_target_or_delete_llm_subtitles():
+    repo_root = Path(__file__).resolve().parents[2]
+    download_source = (repo_root / 'bazarr' / 'subtitles' / 'download.py').read_text(encoding='utf-8')
+    upgrade_source = (repo_root / 'bazarr' / 'subtitles' / 'upgrade.py').read_text(encoding='utf-8')
+    assert 'not is_llm_subtitle(' in download_source
+    assert 'is_llm_subtitle(subtitle_to_upgrade.subtitles_path)' in upgrade_source
+    assert "is_llm_subtitle(item['subtitles_path'])" in upgrade_source
+    assert upgrade_source.count('is_llm_subtitle(subtitle_to_upgrade.subtitles_path)') == 2
+    assert upgrade_source.count("is_llm_subtitle(item['subtitles_path'])") == 2
+
+
