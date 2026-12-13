@@ -20,8 +20,8 @@ from charset_normalizer import detect
 def load_translation_namespace(settings):
     source = ROOT / 'bazarr/subtitles/tools/translate/services/openai_translator.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
-    wanted = {'TranslationConstraintError', '_plain', 'normalize_translation', '_display_width', '_word_char',
-              '_speaker_marker_count', '_is_dual_speaker',
+    wanted = {'TranslationConstraintError', 'strip_spurious_markup', '_plain', 'normalize_translation',
+              '_display_width', '_word_char', '_speaker_marker_count', '_is_dual_speaker',
               'load_subtitles_with_encoding', 'wrap_translation', '_ass_color', '_ass_style',
               '_ass_note_style', 'apply_ass_style', '_extract_numbered', '_numbered',
               'OpenAICompatibleTranslatorService'}
@@ -1098,5 +1098,43 @@ def test_upgrade_and_download_never_target_or_delete_llm_subtitles():
     assert "is_llm_subtitle(item['subtitles_path'])" in upgrade_source
     assert upgrade_source.count('is_llm_subtitle(subtitle_to_upgrade.subtitles_path)') == 2
     assert upgrade_source.count("is_llm_subtitle(item['subtitles_path'])") == 2
+
+
+def test_normalize_translation_strips_leaked_html_xml_and_cdata_tags():
+    namespace = load_translation_namespace(translator_settings())
+    normalize = namespace['normalize_translation']
+    clean_note = namespace['OpenAICompatibleTranslatorService']._clean_cultural_note
+
+    assert normalize('等一下</code>', 'zho') == '等一下'
+    assert normalize('你来试试]]></thought>', 'zho') == '你来试试'
+    assert normalize('就是说啊 我来教你游泳]]></ch_punc>', 'zho') == '就是说啊 我来教你游泳'
+    assert normalize('给我适可而止点</blockquote>', 'zho') == '给我适可而止点'
+    assert normalize('还有转投 <i>Jets</i> 的 Steve Atwater', 'zho') == '还有转投 Jets 的 Steve Atwater'
+    assert normalize('希望你在“关系号”上<b>趣味盎然。', 'zho') == '希望你在“关系号”上趣味盎然'
+    assert normalize('<thought>internal</thought>第一行<br>第二行</code>', 'zho') == '第一行<br>第二行'
+    assert normalize('<sighs> 太解脱了', 'zho') == '<sighs> 太解脱了'
+    assert clean_note('注：双关梗</code></thought>') == '〔注〕双关梗'
+
+
+def test_markup_only_translation_triggers_recovery(tmp_path):
+    namespace = load_translation_namespace(translator_settings())
+    source = tmp_path / 'source.srt'
+    destination = tmp_path / 'dest.ass'
+    subtitles = pysubs2.SSAFile()
+    subtitles.append(pysubs2.SSAEvent(start=1000, end=2500, text='Now, wait a minute.'))
+    subtitles.save(source, format_='srt', encoding='utf-8')
+
+    responses = iter(['[0] </code>', '[0] 等一下'])
+
+    def fake_post(url, **kwargs):
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {'choices': [{'message': {'content': next(responses)}, 'finish_reason': 'stop'}]},
+        )
+
+    namespace['requests'] = SimpleNamespace(post=fake_post, RequestException=Exception)
+    service = make_service(namespace, source, destination)
+    assert service._translate_batch([{'index': 0, 'content': 'Now, wait a minute.'}],
+                                    [{'index': 0, 'content': 'Now, wait a minute.'}], '') == {0: '等一下'}
 
 

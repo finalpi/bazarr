@@ -25,6 +25,28 @@ from ..core.translator_utils import add_translator_info, create_process_result, 
 logger = logging.getLogger(__name__)
 OMIT_HI_CUE = '__OMIT_HI_CUE__'
 
+
+def strip_spurious_markup(text):
+    """Strip leaked HTML/XML/CDATA/reasoning tags while keeping literal <br> markers."""
+    value = str(text or '')
+    value = re.sub(
+        r'<(?:thought|think|reasoning|analysis)\b[^>]*>.*?</(?:thought|think|reasoning|analysis)\s*>',
+        '',
+        value,
+        flags=re.I | re.S,
+    )
+    value = re.sub(r'<!\[CDATA\[|\]\]>', '', value)
+    value = re.sub(r'</[a-zA-Z][a-zA-Z0-9_:-]*\s*>', '', value)
+    value = re.sub(
+        r'<(?:i|b|u|s|em|strong|code|pre|blockquote|p|div|span|font|small|big|sub|sup|mark|del|ins|a|'
+        r'h[1-6]|li|ul|ol|hr|thought|think|reasoning|analysis|output|response|answer|result|'
+        r'translation|subtitle|cue|line|text|ch_punc)(?:\s+[^<>]*)?/?>',
+        '',
+        value,
+        flags=re.I,
+    )
+    return value
+
 class TranslationConstraintError(ValueError):
     def __init__(self, message, partial_result, invalid_ids, displaced_ids=()):
         super().__init__(message)
@@ -39,6 +61,7 @@ def _plain(text):
 
 def normalize_translation(text, to_lang=None):
     """Normalize speaker markers and apply the requested target punctuation policy."""
+    text = strip_spurious_markup(text)
     text = re.sub(r'(^|\s)[—–-]\s*(?=\S)', r'\1-', text)
     text = re.sub(r'\s*<br\s*/?>\s*', '<br>', text, flags=re.I)
     if to_lang in {'zho', 'zht'}:
@@ -409,7 +432,8 @@ class OpenAICompatibleTranslatorService:
                 '%s\n'
                 '11. Return every requested [number] exactly once on one physical line; '
                 '<br> is the only allowed line-break marker.\n'
-                '12. Output numbered translations only, without Markdown, explanations or source text.\n\n'
+                '12. Output plain numbered translations only, without Markdown, HTML/XML tags '
+                '(other than <br>), explanations or source text.\n\n'
                 '%s\n'
                 'Media context:\n%s\n\n'
                 'Surrounding context (understand only; never output these cues):\n%s\n\n'
@@ -461,6 +485,9 @@ class OpenAICompatibleTranslatorService:
             if self.remove_hearing_impaired and result[index] == OMIT_HI_CUE:
                 continue
             result[index] = normalize_translation(result[index], self.to_lang)
+            if not result[index] or not _plain(result[index].replace('<br>', ' ')):
+                invalid_ids.add(index)
+                continue
             if (_is_dual_speaker(target['content']) and
                     (_speaker_marker_count(result[index]) < 2 or
                      '<br' in result[index].lower())):
@@ -586,7 +613,7 @@ class OpenAICompatibleTranslatorService:
 
     @staticmethod
     def _clean_cultural_note(raw_note):
-        note = _plain(str(raw_note or ''))
+        note = _plain(strip_spurious_markup(raw_note))
         note = re.sub(r'^[〔【\[（(]?\s*注\s*[〕】\]）):：]?\s*', '', note).strip()
         note = note.rstrip('。.')
         if not note or len(note) > 120:
