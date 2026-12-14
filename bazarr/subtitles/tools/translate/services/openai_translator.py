@@ -511,6 +511,10 @@ class OpenAICompatibleTranslatorService:
                     candidate_echoes and len(candidate_echoes) == valid_count and valid_count >= 2):
                 echoed_ids = candidate_echoes
                 invalid_ids.update(echoed_ids)
+            elif candidate_echoes and len(targets) == 1 and getattr(self, '_echo_retry_round', False):
+                logger.warning(
+                    'Accepting isolated single-cue echo-recovery translation for %s',
+                    sorted(candidate_echoes))
         displaced_ids = self._check_cue_alignment(
             targets, context, {index: text for index, text in result.items() if index not in invalid_ids})
         if (displaced_ids and len(targets) == 1 and not invalid_ids and
@@ -534,11 +538,14 @@ class OpenAICompatibleTranslatorService:
     def _is_echoed_english_cue(source_text, target_text):
         if re.search(r'[\u4e00-\u9fff]', target_text):
             return False
-        src_words = re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", source_text.lower())
-        tgt_words = re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", target_text.lower())
+        word_pattern = r"(?<![A-Za-z0-9])[A-Za-z]+(?:'[A-Za-z]+)?(?![A-Za-z0-9])"
+        src_words = re.findall(word_pattern, source_text.replace('’', "'").lower())
+        tgt_words = re.findall(word_pattern, target_text.replace('’', "'").lower())
         if len(src_words) < 4 or len(tgt_words) < 4:
             return False
         src_set = set(src_words)
+        if len(src_set) < 3:
+            return False
         return (len(src_set & set(tgt_words)) / len(src_set)) >= 0.75
 
     def _translate_batch(self, targets, context, description):
@@ -554,6 +561,8 @@ class OpenAICompatibleTranslatorService:
             chunk_size = max(1, len(targets) // (2 ** attempt))
             if suspect_alignment:
                 chunk_size = 8 if attempt == 1 else 1
+            elif suspect_echo and attempt == 2 and len(pending) <= 4:
+                chunk_size = 1
             for start in range(0, len(pending), chunk_size):
                 chunk = pending[start:start + chunk_size]
                 request_context = working_context

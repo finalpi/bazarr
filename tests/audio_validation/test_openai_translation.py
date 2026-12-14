@@ -525,6 +525,106 @@ def test_echoed_english_batch_triggers_retry_with_temperature_bump(monkeypatch):
     assert temps[1:] == [0.2, 0.2]
 
 
+def test_repeated_name_chants_and_codec_metadata_are_not_flagged_as_echoed():
+    ns = load_translation_namespace(translator_settings())
+    service = make_service(ns, 'source.srt', 'translated.srt')
+    calls = []
+
+    def post(*args, **kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
+            'choices': [{'finish_reason': 'stop', 'message': {'content': (
+                '[515] ♪ Timmy Timmy Timmy Timmy ♪\n'
+                '[516] ♪ Timmy Timmy Timmy ♪\n'
+                '[517] ♪ Timmy Timmy Timmy Timmy ♪\n'
+                '[518] ♪ Timmy Timmy Timmy Timmy Timmy ♪\n'
+                '[519] movie info: DX50 720x400 30.0fps 32.9 MB\n'
+                '[520] 伙计 Timmy 快点'
+            )}}]})
+
+    ns['requests'] = SimpleNamespace(post=post, RequestException=Exception)
+    targets = [
+        {'index': 515, 'content': '♪ Timmy, Timmy, Timmy, Timmy ♪'},
+        {'index': 516, 'content': '♪ Timmy, Timmy, Timmy ♪'},
+        {'index': 517, 'content': '♪ Timmy, Timmy, Timmy, Timmy ♪'},
+        {'index': 518, 'content': '♪ Timmy, Timmy, Timmy, Timmy, Timmy ♪'},
+        {'index': 519, 'content': 'movie info: DX50  720x400 30.0fps 32.9 MB'},
+        {'index': 520, 'content': 'Dude, Timmy, come on.'},
+    ]
+    result = service._translate_batch(targets, targets, '')
+    assert result[515] == '♪ Timmy Timmy Timmy Timmy ♪'
+    assert result[518] == '♪ Timmy Timmy Timmy Timmy Timmy ♪'
+    assert result[520] == '伙计 Timmy 快点'
+    assert len(calls) == 1
+
+
+def test_small_persistent_echo_group_splits_to_single_cues_on_final_round(monkeypatch):
+    ns = load_translation_namespace(translator_settings())
+    monkeypatch.setattr(ns['time'], 'sleep', lambda _: None)
+    service = make_service(ns, 'source.srt', 'translated.srt')
+    calls = []
+    responses = iter([
+        '[0] Stan Kyle Cartman Kenny\n'
+        '[1] Butters Token Clyde Craig\n'
+        '[2] Wendy Bebe Red Heidi\n'
+        '[3] 好的\n[4] 走吧\n[5] 快点\n[6] 来了\n[7] 明白',
+        '[0] Stan Kyle Cartman Kenny\n'
+        '[1] Butters Token Clyde Craig\n'
+        '[2] Wendy Bebe Red Heidi',
+        '[0] Stan Kyle Cartman Kenny',
+        '[1] Butters Token Clyde Craig',
+        '[2] Wendy Bebe Red Heidi',
+    ])
+
+    def post(*args, **kwargs):
+        calls.append(kwargs['json']['messages'][0]['content'])
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
+            'choices': [{'finish_reason': 'stop', 'message': {'content': next(responses)}}]})
+
+    ns['requests'] = SimpleNamespace(post=post, RequestException=Exception)
+    targets = [
+        {'index': 0, 'content': 'Stan, Kyle, Cartman, Kenny'},
+        {'index': 1, 'content': 'Butters, Token, Clyde, Craig'},
+        {'index': 2, 'content': 'Wendy, Bebe, Red, Heidi'},
+        {'index': 3, 'content': 'Okay.'},
+        {'index': 4, 'content': "Let's go."},
+        {'index': 5, 'content': 'Hurry up.'},
+        {'index': 6, 'content': 'Coming.'},
+        {'index': 7, 'content': 'Got it.'},
+    ]
+    result = service._translate_batch(targets, targets, '')
+    assert result[0] == 'Stan Kyle Cartman Kenny'
+    assert result[1] == 'Butters Token Clyde Craig'
+    assert result[2] == 'Wendy Bebe Red Heidi'
+    assert result[3] == '好的'
+    assert len(calls) == 5
+    assert 'Return ONLY these requested indices: 0\n' in calls[2]
+    assert 'Return ONLY these requested indices: 1\n' in calls[3]
+    assert 'Return ONLY these requested indices: 2\n' in calls[4]
+
+
+def test_large_persistent_echo_batch_still_fails(monkeypatch):
+    ns = load_translation_namespace(translator_settings())
+    monkeypatch.setattr(ns['time'], 'sleep', lambda _: None)
+    service = make_service(ns, 'source.srt', 'translated.srt')
+    targets = [
+        {'index': i, 'content': f'This is real English sentence number {word} today.'}
+        for i, word in enumerate(['one', 'two', 'three', 'four', 'five', 'six',
+                                  'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'])
+    ]
+
+    def post(*args, **kwargs):
+        prompt = kwargs['json']['messages'][0]['content']
+        marker = 'Subtitles to translate:\n'
+        echoed_block = prompt.split(marker, 1)[1]
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
+            'choices': [{'finish_reason': 'stop', 'message': {'content': echoed_block}}]})
+
+    ns['requests'] = SimpleNamespace(post=post, RequestException=Exception)
+    with pytest.raises(RuntimeError, match='echoed='):
+        service._translate_batch(targets, targets, '')
+
+
 def test_right_ids_with_neighboring_meanings_retry_only_displaced_cues(monkeypatch):
     namespace = load_translation_namespace(translator_settings())
     service = make_service(namespace, 'source.srt', 'translated.srt')
