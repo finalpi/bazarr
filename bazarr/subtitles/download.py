@@ -160,14 +160,6 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                             fld = get_target_folder(path)
                             chmod = int(settings.general.chmod, 8) if not sys.platform.startswith(
                                 'win') and settings.general.chmod_enabled else None
-                            if is_upgrade and previous_subtitles_to_delete and not is_llm_subtitle(
-                                    previous_subtitles_to_delete):
-                                try:
-                                    # delete previously downloaded subtitles in case of an upgrade to prevent edge loop
-                                    # issue. Never delete generated .llm.* subtitles so they coexist with external subs.
-                                    os.remove(previous_subtitles_to_delete)
-                                except (OSError, FileNotFoundError):
-                                    pass
                             saved_subtitles = save_subtitles(video.original_path, subtitles,
                                                              single=settings.general.single_language,
                                                              tags=None,  # fixme
@@ -181,7 +173,17 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                                 f'BAZARR Error saving Subtitles file to disk for this file {path}: {repr(e)}')
                             pass
                         else:
+                            if not saved_subtitles:
+                                continue
                             saved_any = True
+                            # Remove the replaced subtitle only once its replacement is on disk, never when
+                            # the upgrade wrote to the same path, never for .llm subtitles, and never deleting
+                            # a .forced subtitle for a non-forced replacement.
+                            replacements = [s for s in saved_subtitles if s.language.basename == language.basename]
+                            if (is_upgrade and previous_subtitles_to_delete and replacements and
+                                    not is_llm_subtitle(previous_subtitles_to_delete)):
+                                _remove_superseded_subtitle(previous_subtitles_to_delete, replacements,
+                                                            subtitle_formats)
                             for subtitle in saved_subtitles:
                                 if "hash" in subtitle.matches:
                                     # make matches set cleaner for history purpose when hash matches
@@ -216,6 +218,33 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
     subliminal.region.backend.sync()
 
     logging.debug(f'BAZARR Ended searching Subtitles for file: {path}')
+
+
+def _remove_superseded_subtitle(previous_path: str, saved_subtitles: list, formats) -> None:
+    """Remove an upgraded subtitle unless it is a protected .llm file, a .forced file replaced by
+    a non-forced subtitle, or the exact same path as one of the newly saved files."""
+    if is_llm_subtitle(previous_path):
+        return
+
+    previous_is_forced = os.path.splitext(os.path.splitext(previous_path)[0])[1] == '.forced'
+    if previous_is_forced and not any(getattr(subtitle.language, 'forced', False) for subtitle in saved_subtitles):
+        return
+
+    for subtitle in saved_subtitles:
+        stem = os.path.splitext(subtitle.storage_path)[0]
+        for fmt in formats:
+            saved_path = f"{stem}.{fmt}"
+            try:
+                if os.path.samefile(previous_path, saved_path):
+                    return
+            except OSError:
+                if os.path.normcase(os.path.abspath(previous_path)) == os.path.normcase(os.path.abspath(saved_path)):
+                    return
+
+    try:
+        os.remove(previous_path)
+    except OSError:
+        pass
 
 
 def _get_language_obj(languages):

@@ -7,6 +7,7 @@ import mimetypes
 from flask import (request, abort, render_template, Response, session, send_file, stream_with_context, Blueprint,
                    redirect)
 from functools import wraps
+from typing import Any, Callable
 from urllib.parse import unquote, urlparse, urljoin
 
 from constants import HEADERS
@@ -63,6 +64,35 @@ def check_login(actual_method):
         elif settings.auth.type == 'form':
             if 'logged_in' not in session:
                 return abort(401)
+        return actual_method(*args, **kwargs)
+    return wrapper
+
+
+def is_cross_site_request() -> bool:
+    """Return whether the current request was initiated from a site other than Bazarr's own origin.
+
+    ``Sec-Fetch-Site`` is sent by all current browsers on navigations and subresource requests and is trusted
+    first. When it is absent, the ``Origin`` header is compared with the request host. Requests carrying neither
+    header, such as scripts and API clients, are not treated as cross-site.
+    """
+    fetch_site = request.headers.get('Sec-Fetch-Site')
+    if fetch_site is not None:
+        return fetch_site.lower() not in ('same-origin', 'none')
+    origin = request.headers.get('Origin')
+    if origin is None:
+        return False
+    origin_host = urlparse(origin).netloc
+    if not origin_host:
+        return True
+    return origin_host != request.host
+
+
+def reject_cross_site(actual_method: Callable[..., Any]) -> Callable[..., Any]:
+    """Refuse the decorated view with HTTP 403 when the request originates from another site."""
+    @wraps(actual_method)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if is_cross_site_request():
+            return 'Forbidden', 403
         return actual_method(*args, **kwargs)
     return wrapper
 
@@ -219,6 +249,7 @@ def swaggerui_static(filename):
 @ui_bp.route('/test', methods=['GET'])
 @ui_bp.route('/test/<protocol>/<path:url>', methods=['GET'])
 @check_login
+@reject_cross_site
 def proxy(protocol, url):
     if protocol.lower() not in ['http', 'https']:
         return dict(status=False, error='Unsupported protocol', code=0)

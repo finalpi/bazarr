@@ -35,6 +35,7 @@ from subliminal.core import guessit, ProviderPool, io, is_windows_special_path, 
     ThreadPoolExecutor, check_video
 
 from subzero.language import Language, ENDSWITH_LANGUAGECODE_RE, FULL_LANGUAGE_LIST
+from subzero.modification.mods import MAX_LINE_LENGTH
 
 logger = logging.getLogger(__name__)
 
@@ -59,11 +60,20 @@ HI_REGEX_WITH_PARENTHESIS = re.compile(r'[*¶♫♪].{3,}[*¶♫♪]|[\[\(\{].{3
 HI_REGEX_PARENTHESIS_EXCLUDED_LANGUAGES = ['ara']
 
 
-def parse_for_hi_regex(subtitle_text, alpha3_language):
+def parse_for_hi_regex(subtitle_text: str, alpha3_language: str | None) -> bool:
+    """
+    Tell whether a subtitle text looks like it was made for hearing-impaired viewers.
+
+    The patterns quantify over the rest of the line, so they are quadratic in the length of a line. Each line is
+    checked on its own (the patterns never match across a newline anyway) and lines longer than
+    ``MAX_LINE_LENGTH`` are ignored, which keeps a crafted subtitle from freezing the whole process.
+    """
     if alpha3_language in HI_REGEX_PARENTHESIS_EXCLUDED_LANGUAGES:
-        return bool(re.search(HI_REGEX_WITHOUT_PARENTHESIS, subtitle_text))
+        pattern = HI_REGEX_WITHOUT_PARENTHESIS
     else:
-        return bool(re.search(HI_REGEX_WITH_PARENTHESIS, subtitle_text))
+        pattern = HI_REGEX_WITH_PARENTHESIS
+
+    return any(re.search(pattern, line) for line in subtitle_text.split('\n') if len(line) <= MAX_LINE_LENGTH)
 
 
 def remove_crap_from_fn(fn):
@@ -1338,8 +1348,13 @@ def save_subtitles(file_path, subtitles, single=False, directory=None, chmod=Non
             continue
 
         # create subtitle path
+        # Embedded tracks keep the hearing-impaired flag from their container.
+        # Forced subtitles are never tagged HI: their bracketed cues and lyrics are not HI markers, and
+        # a .hi tag would make the upgrade job treat them as normal subtitles.
         if (subtitle.text and subtitle.format == 'srt' and (hasattr(subtitle.language, 'hi') and
                                                             not subtitle.language.hi) and
+                not getattr(subtitle.language, 'forced', False) and
+                getattr(subtitle, 'provider_name', None) != 'embeddedsubtitles' and
                 parse_for_hi_regex(subtitle_text=subtitle.text, alpha3_language=subtitle.language.alpha3 if
                                    (hasattr(subtitle, 'language') and hasattr(subtitle.language, 'alpha3')) else None)):
             subtitle.language.hi = True
