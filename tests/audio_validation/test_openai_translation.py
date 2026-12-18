@@ -357,14 +357,18 @@ def test_request_prompts_name_policy_by_source_language_without_enforcement():
     target = [{'index': 0, 'content': 'Marge, come here.'}]
 
     assert service._request(target, target, '') == {0: 'Marge 过来一下'}
-    assert 'Do not translate or transliterate them' in captured['json']['messages'][0]['content']
+    prompt_en = captured['json']['messages'][0]['content']
+    assert 'do not translate or transliterate them' in prompt_en
+    assert 'historical figures and real-world public figures' in prompt_en
 
     content['value'] = '[0] 玛姬 过来一下'
     assert service._request(target, target, '') == {0: '玛姬 过来一下'}
 
     service.from_lang = 'ja'
     assert service._request(target, target, '') == {0: '玛姬 过来一下'}
-    assert 'established target-language' in captured['json']['messages'][0]['content']
+    prompt_ja = captured['json']['messages'][0]['content']
+    assert 'historical figures and real-world public figures' in prompt_ja
+    assert 'established target-language form' in prompt_ja
 
     service.to_lang = 'zht'
     assert service._request(target, target, '') == {0: '玛姬 过来一下'}

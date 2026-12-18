@@ -377,16 +377,21 @@ class OpenAICompatibleTranslatorService:
         target_language = language_from_alpha3(self.to_lang) or self.to_lang
         if str(self.from_lang).lower() in {'en', 'eng'}:
             name_instruction = (
-                '3. Keep actual personal names in their recognizable original Latin spelling. '
-                'Do not translate or transliterate them. '
+                '3. Keep fictional or original character names from this show or movie in their '
+                'recognizable original Latin spelling; do not translate or transliterate them. '
+                'However, translate well-known historical figures and real-world public figures '
+                '(such as politicians, celebrities, scientists, artists, and athletes) into their '
+                'standard established target-language names. '
                 'Translate descriptive role labels and occupations into the target language. '
-                'Translate all surrounding dialogue; preserving a name does not mean copying '
-                'the whole sentence unchanged.'
+                'Translate all surrounding dialogue; preserving a character name does not mean '
+                'copying the whole sentence unchanged.'
             )
         else:
             name_instruction = (
-                '3. Keep names and speaker labels consistent; use established target-language '
-                'forms or recognizable source spelling.'
+                '3. Keep character names and speaker labels consistent; translate well-known '
+                'historical figures and real-world public figures into their standard established '
+                'target-language names, and keep in-story character names in their established '
+                'target-language form or recognizable source spelling.'
             )
         if self.to_lang in {'zho', 'zht'}:
             punctuation_instruction = (
