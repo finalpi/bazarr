@@ -377,20 +377,27 @@ class OpenAICompatibleTranslatorService:
         target_language = language_from_alpha3(self.to_lang) or self.to_lang
         if str(self.from_lang).lower() in {'en', 'eng'}:
             name_instruction = (
-                '3. Keep fictional or original character names from this show or movie in their '
-                'recognizable original Latin spelling; do not translate or transliterate them. '
-                'However, translate well-known historical figures and real-world public figures '
-                '(such as politicians, celebrities, scientists, artists, and athletes) into their '
-                'standard established target-language names. '
+                '3. Translate well-known historical figures, real-world public figures '
+                '(such as politicians, celebrities, scientists, artists, and athletes), '
+                'and characters from history, mythology, religion, or classical literature/epics '
+                '(including major and supporting figures like Zeus, Athena, Odysseus, Agamemnon, '
+                'Telemachus, or Achilles) into their standard established target-language names, '
+                'even when they appear as characters in this show or movie. '
+                'Also translate all place names, cities, kingdoms, and landmarks into the target language. '
+                'Keep only ordinary fictional or original character names specific to a modern or original '
+                'show/movie in their recognizable original Latin spelling; do not translate or transliterate them. '
+                'Keep each character name consistent throughout without mixing translated and original forms. '
                 'Translate descriptive role labels and occupations into the target language. '
                 'Translate all surrounding dialogue; preserving a character name does not mean '
                 'copying the whole sentence unchanged.'
             )
         else:
             name_instruction = (
-                '3. Keep character names and speaker labels consistent; translate well-known '
-                'historical figures and real-world public figures into their standard established '
-                'target-language names, and keep in-story character names in their established '
+                '3. Keep character names and speaker labels consistent without mixing forms; '
+                'translate well-known historical figures, real-world public figures, and characters from '
+                'history, mythology, religion, or classical literature/epics into their standard established '
+                'target-language names, and translate place names into the target language. '
+                'Keep ordinary original in-story character names in their established '
                 'target-language form or recognizable source spelling.'
             )
         if self.to_lang in {'zho', 'zht'}:

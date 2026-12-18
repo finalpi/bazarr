@@ -359,7 +359,9 @@ def test_request_prompts_name_policy_by_source_language_without_enforcement():
     assert service._request(target, target, '') == {0: 'Marge 过来一下'}
     prompt_en = captured['json']['messages'][0]['content']
     assert 'do not translate or transliterate them' in prompt_en
-    assert 'historical figures and real-world public figures' in prompt_en
+    assert 'historical figures, real-world public figures' in prompt_en
+    assert 'mythology, religion, or classical literature/epics' in prompt_en
+    assert 'place names' in prompt_en
 
     content['value'] = '[0] 玛姬 过来一下'
     assert service._request(target, target, '') == {0: '玛姬 过来一下'}
@@ -367,7 +369,8 @@ def test_request_prompts_name_policy_by_source_language_without_enforcement():
     service.from_lang = 'ja'
     assert service._request(target, target, '') == {0: '玛姬 过来一下'}
     prompt_ja = captured['json']['messages'][0]['content']
-    assert 'historical figures and real-world public figures' in prompt_ja
+    assert 'historical figures, real-world public figures' in prompt_ja
+    assert 'mythology, religion, or classical literature/epics' in prompt_ja
     assert 'established target-language form' in prompt_ja
 
     service.to_lang = 'zht'
