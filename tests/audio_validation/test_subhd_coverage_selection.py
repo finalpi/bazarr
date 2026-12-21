@@ -290,3 +290,59 @@ def test_retry_failures_log_safe_stage_and_exit_code_without_the_exception_comma
     assert 'COOKIE_DO_NOT_LOG' not in logs
     assert target.download_failure_reason == 'download_failed'
     assert target.content is None
+
+
+def test_subhd_session_notify_supports_wechat2tg_webhook_bearer_and_code_payload(tmp_path, monkeypatch):
+    import importlib.util
+    import json
+    from pathlib import Path
+    import sys
+    from types import SimpleNamespace
+
+    script_path = Path(__file__).resolve().parents[2] / 'docker' / 'audio-timing' / 'subhd-session.py'
+    if 'fcntl' not in sys.modules:
+        monkeypatch.setitem(sys.modules, 'fcntl', SimpleNamespace(LOCK_EX=2, flock=lambda *a, **kw: None))
+    spec = importlib.util.spec_from_file_location('subhd_session_mod', script_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    key_file = tmp_path / '.notice-key'
+    key_file.write_text('wh_example_token_12345\n', encoding='utf-8')
+    monkeypatch.setenv('SUBHD_NOTICE_URL', 'http://127.0.0.1:18088/api/webhooks/abcd1234ef567890')
+    monkeypatch.setenv('SUBHD_NOTICE_KEY_FILE', str(key_file))
+
+    captured = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, n=-1):
+            return b'{"ok": true}'
+
+    class FakeOpener:
+        def open(self, req, timeout=None):
+            captured['url'] = req.full_url
+            captured['method'] = req.get_method()
+            captured['headers'] = {k.lower(): v for k, v in req.header_items()}
+            captured['body'] = json.loads(req.data.decode('utf-8'))
+            captured['timeout'] = timeout
+            return FakeResponse()
+
+    monkeypatch.setattr(mod, 'build_opener', lambda *a, **kw: FakeOpener())
+    mod.notify('123456')
+
+    assert captured['url'] == 'http://127.0.0.1:18088/api/webhooks/abcd1234ef567890'
+    assert captured['method'] == 'POST'
+    assert captured['headers']['authorization'] == 'Bearer wh_example_token_12345'
+    assert captured['headers']['content-type'] == 'application/json'
+    assert captured['body'] == {'code': '123456'}
+
+    # Reject non-webhook/non-official paths and non-6-digit codes
+    monkeypatch.setenv('SUBHD_NOTICE_URL', 'http://127.0.0.1:18088/api/other/123')
+    with pytest.raises(ValueError):
+        mod.notify('123456')
+    monkeypatch.setenv('SUBHD_NOTICE_URL', 'http://127.0.0.1:18088/api/webhooks/abcd1234ef567890')
+    with pytest.raises(ValueError):
+        mod.notify('abc123')

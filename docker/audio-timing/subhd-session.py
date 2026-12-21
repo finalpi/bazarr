@@ -16,6 +16,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 BASE = 'https://subhd.me'
 NOTICE_COOLDOWN_SECONDS = 300
+_WEBHOOK_PATH_RE = re.compile(r'^/api/webhooks/[A-Za-z0-9_-]{1,64}$')
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -28,19 +29,35 @@ def notify(code):
         raise ValueError('Expected six digits')
     url = os.environ['SUBHD_NOTICE_URL']
     endpoint = urlsplit(url)
+    is_webhook = bool(_WEBHOOK_PATH_RE.fullmatch(endpoint.path))
+    is_legacy_official = endpoint.path == '/api/open/official/send'
     if (endpoint.scheme not in ('http', 'https') or not endpoint.hostname or endpoint.username is not None
-            or endpoint.query or endpoint.fragment or endpoint.path != '/api/open/official/send'):
+            or endpoint.query or endpoint.fragment or not (is_webhook or is_legacy_official)):
         raise ValueError('Invalid SubHD notification endpoint')
     key = Path(os.environ['SUBHD_NOTICE_KEY_FILE']).read_text().strip()
     if not key:
         raise ValueError('Empty notification key')
-    body = json.dumps({'name': '火星研究社', 'message': code, 'waitReplyMs': 8000}).encode()
-    req = Request(url, data=body, headers={'Content-Type': 'application/json', 'X-API-Key': key})
+    if is_webhook:
+        token = key[7:].strip() if key.lower().startswith('bearer ') else key
+        if not token:
+            raise ValueError('Empty notification key')
+        body = json.dumps({'code': code}).encode()
+        headers = {
+            'Authorization': 'Bearer ' + token,
+            'Content-Type': 'application/json',
+        }
+    else:
+        body = json.dumps({'name': '火星研究社', 'message': code, 'waitReplyMs': 8000}).encode()
+        headers = {'Content-Type': 'application/json', 'X-API-Key': key}
+    req = Request(url, data=body, headers=headers, method='POST')
     with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=15) as response:
         # HTTP acceptance is reported separately from delivery to the user's device.
         payload = response.read(65536)
         if payload:
-            result = json.loads(payload)
+            try:
+                result = json.loads(payload)
+            except json.JSONDecodeError:
+                result = None
             if isinstance(result, dict) and (result.get('success') is False or result.get('ok') is False):
                 raise ValueError('Notification API rejected the request')
 
