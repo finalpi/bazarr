@@ -29,26 +29,18 @@ def notify(code):
         raise ValueError('Expected six digits')
     url = os.environ['SUBHD_NOTICE_URL']
     endpoint = urlsplit(url)
-    is_webhook = bool(_WEBHOOK_PATH_RE.fullmatch(endpoint.path))
-    is_legacy_official = endpoint.path == '/api/open/official/send'
     if (endpoint.scheme not in ('http', 'https') or not endpoint.hostname or endpoint.username is not None
-            or endpoint.query or endpoint.fragment or not (is_webhook or is_legacy_official)):
+            or endpoint.query or endpoint.fragment or not _WEBHOOK_PATH_RE.fullmatch(endpoint.path)):
         raise ValueError('Invalid SubHD notification endpoint')
     key = Path(os.environ['SUBHD_NOTICE_KEY_FILE']).read_text().strip()
-    if not key:
+    token = key[7:].strip() if key.lower().startswith('bearer ') else key
+    if not token:
         raise ValueError('Empty notification key')
-    if is_webhook:
-        token = key[7:].strip() if key.lower().startswith('bearer ') else key
-        if not token:
-            raise ValueError('Empty notification key')
-        body = json.dumps({'code': code}).encode()
-        headers = {
-            'Authorization': 'Bearer ' + token,
-            'Content-Type': 'application/json',
-        }
-    else:
-        body = json.dumps({'name': '火星研究社', 'message': code, 'waitReplyMs': 8000}).encode()
-        headers = {'Content-Type': 'application/json', 'X-API-Key': key}
+    body = json.dumps({'code': code}).encode()
+    headers = {
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json',
+    }
     req = Request(url, data=body, headers=headers, method='POST')
     with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=15) as response:
         # HTTP acceptance is reported separately from delivery to the user's device.

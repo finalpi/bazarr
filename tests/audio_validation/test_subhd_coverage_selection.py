@@ -339,10 +339,14 @@ def test_subhd_session_notify_supports_wechat2tg_webhook_bearer_and_code_payload
     assert captured['headers']['content-type'] == 'application/json'
     assert captured['body'] == {'code': '123456'}
 
-    # Reject non-webhook/non-official paths and non-6-digit codes
-    monkeypatch.setenv('SUBHD_NOTICE_URL', 'http://127.0.0.1:18088/api/other/123')
-    with pytest.raises(ValueError):
-        mod.notify('123456')
+    # Reject non-webhook paths (including legacy official/send) and non-6-digit codes
+    for bad_url in (
+        'http://127.0.0.1:18088/api/other/123',
+        'http://127.0.0.1:18088/api/open/official/send',
+    ):
+        monkeypatch.setenv('SUBHD_NOTICE_URL', bad_url)
+        with pytest.raises(ValueError):
+            mod.notify('123456')
     monkeypatch.setenv('SUBHD_NOTICE_URL', 'http://127.0.0.1:18088/api/webhooks/abcd1234ef567890')
     with pytest.raises(ValueError):
         mod.notify('abc123')
